@@ -1,0 +1,435 @@
+import { FormEvent, useMemo, useState } from 'react';
+import { Pencil, Plus, Search, Trash2, Warehouse } from 'lucide-react';
+import { AppState, TireItem } from '../../types';
+import {
+  formatMoney,
+  formatNumber,
+  getCurrencyLabel,
+  parseNumericInput,
+} from '../../utils/format';
+import { APP_IMAGES } from '../../assets';
+import { ImageWithFallback } from '../ImageWithFallback';
+import { Modal } from '../Modal';
+import { GlassTabBar } from '../GlassMenuBar';
+
+interface InventoryPageProps {
+  state: AppState;
+  onSaveTire: (item: TireItem, isNew: boolean) => void;
+  onDeleteTire: (id: string) => void;
+}
+
+type InventoryTab = 'all' | 'brands' | 'sizes';
+
+export function InventoryPage({ state, onSaveTire, onDeleteTire }: InventoryPageProps) {
+  const { currency } = state.settings;
+  const [tab, setTab] = useState<InventoryTab>('all');
+  const [search, setSearch] = useState('');
+  const [editing, setEditing] = useState<TireItem | null>(null);
+  const [isNew, setIsNew] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<TireItem | null>(null);
+
+  const [brand, setBrand] = useState('');
+  const [size, setSize] = useState('');
+  const [pairsStr, setPairsStr] = useState('');
+  const [purchaseStr, setPurchaseStr] = useState('');
+  const [saleStr, setSaleStr] = useState('');
+  const [note, setNote] = useState('');
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return state.inventory.filter(
+      (i) =>
+        !q ||
+        i.brand.toLowerCase().includes(q) ||
+        i.size.toLowerCase().includes(q) ||
+        (i.note && i.note.toLowerCase().includes(q))
+    );
+  }, [state.inventory, search]);
+
+  const groupedByBrand = useMemo(() => {
+    const map = new Map<string, { pairs: number; value: number; sizes: string[] }>();
+    filtered.forEach((i) => {
+      const prev = map.get(i.brand) || { pairs: 0, value: 0, sizes: [] };
+      prev.pairs += i.pairs;
+      prev.value += i.pairs * i.purchasePrice;
+      if (!prev.sizes.includes(i.size)) prev.sizes.push(i.size);
+      map.set(i.brand, prev);
+    });
+    return Array.from(map.entries());
+  }, [filtered]);
+
+  const groupedBySize = useMemo(() => {
+    const map = new Map<string, { pairs: number; value: number; brands: string[] }>();
+    filtered.forEach((i) => {
+      const prev = map.get(i.size) || { pairs: 0, value: 0, brands: [] };
+      prev.pairs += i.pairs;
+      prev.value += i.pairs * i.purchasePrice;
+      if (!prev.brands.includes(i.brand)) prev.brands.push(i.brand);
+      map.set(i.size, prev);
+    });
+    return Array.from(map.entries());
+  }, [filtered]);
+
+  const totalValue = state.inventory.reduce((s, i) => s + i.pairs * i.purchasePrice, 0);
+  const totalPairs = state.inventory.reduce((s, i) => s + i.pairs, 0);
+
+  const openNew = () => {
+    setIsNew(true);
+    setBrand('');
+    setSize('');
+    setPairsStr('0');
+    setPurchaseStr('');
+    setSaleStr('');
+    setNote('');
+    setEditing({
+      id: `tire_${Date.now()}`,
+      brand: '',
+      size: '',
+      pairs: 0,
+      purchasePrice: 0,
+      salePrice: 0,
+    });
+  };
+
+  const openEdit = (item: TireItem) => {
+    setIsNew(false);
+    setBrand(item.brand);
+    setSize(item.size);
+    setPairsStr(String(item.pairs));
+    setPurchaseStr(String(item.purchasePrice));
+    setSaleStr(String(item.salePrice));
+    setNote(item.note || '');
+    setEditing(item);
+  };
+
+  const handleSave = (e: FormEvent) => {
+    e.preventDefault();
+    if (!editing || !brand.trim() || !size.trim()) return;
+    onSaveTire(
+      {
+        id: editing.id,
+        brand: brand.trim(),
+        size: size.trim(),
+        pairs: Math.floor(parseNumericInput(pairsStr)),
+        purchasePrice: parseNumericInput(purchaseStr),
+        salePrice: parseNumericInput(saleStr),
+        note: note.trim(),
+      },
+      isNew
+    );
+    setEditing(null);
+  };
+
+  return (
+    <div className="max-w-4xl mx-auto space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-extrabold text-white">موجودی انبار</h2>
+          <p className="text-xs text-[var(--text-on-dark-muted)]">
+            کنترل دقیق تعداد جفت لاستیک‌ها به تفکیک برند و سایز
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={openNew}
+          className="btn-primary h-11 px-4 rounded-xl text-sm font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+        >
+          <Plus className="w-4 h-4" />
+          افزودن لاستیک
+        </button>
+      </div>
+
+      {/* Tabs matching mockup: همه / برندها / سایزها */}
+      <div className="flex flex-col sm:flex-row gap-3">
+        <GlassTabBar
+          options={[
+            { id: 'all' as InventoryTab, label: 'همه' },
+            { id: 'brands' as InventoryTab, label: 'برندها' },
+            { id: 'sizes' as InventoryTab, label: 'سایزها' },
+          ]}
+          activeId={tab}
+          onSelect={setTab}
+          styleVariant={state.settings.menuStyle}
+          className="sm:w-72 shrink-0"
+        />
+
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-[var(--text-muted)] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="جستجو در موجودی..."
+            className="input-field w-full h-11 pr-10 pl-4 rounded-2xl text-sm"
+          />
+        </div>
+      </div>
+
+      {/* List */}
+      {tab === 'all' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {filtered.length === 0 ? (
+            <div className="sm:col-span-2 glass-panel rounded-2xl p-8 text-center text-sm text-[var(--text-muted)]">
+              موردی با این مشخصات یافت نشد.
+            </div>
+          ) : (
+            filtered.map((item) => {
+              const isLow = item.pairs <= 5;
+              return (
+                <div
+                  key={item.id}
+                  className="glass-panel rounded-2xl p-4 flex items-center gap-3.5"
+                >
+                  <div className="w-20 h-20 rounded-xl overflow-hidden bg-[#eaf7f9] border border-black/10 shrink-0">
+                    <ImageWithFallback
+                      src={APP_IMAGES.tireStudio}
+                      alt={`${item.brand} ${item.size}`}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+
+                  <div className="flex-1 min-w-0">
+                    <h3 className="text-base font-extrabold text-[var(--text-primary)] truncate">
+                      {item.brand}
+                    </h3>
+                    <p
+                      className="text-xs font-semibold text-[var(--text-secondary)] tabular-nums"
+                      dir="ltr"
+                    >
+                      {item.size}
+                    </p>
+                    <p
+                      className={`text-sm font-extrabold tabular-nums mt-1 ${
+                        isLow ? 'text-rose-700' : 'text-emerald-700'
+                      }`}
+                    >
+                      {formatNumber(item.pairs)} جفت {isLow ? '(رو به اتمام)' : ''}
+                    </p>
+                    <p className="text-[11px] text-[var(--text-muted)] tabular-nums mt-0.5 truncate">
+                      خرید: {formatMoney(item.purchasePrice, currency)} · فروش:{' '}
+                      {formatMoney(item.salePrice, currency)}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEdit(item)}
+                      className="w-9 h-9 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-800 flex items-center justify-center cursor-pointer"
+                      aria-label="ویرایش لاستیک"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(item)}
+                      className="w-9 h-9 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 flex items-center justify-center cursor-pointer"
+                      aria-label="حذف لاستیک"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {tab === 'brands' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {groupedByBrand.map(([bName, info]) => (
+            <div key={bName} className="glass-panel rounded-2xl p-4 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-extrabold text-[var(--text-primary)]">{bName}</h3>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5" dir="ltr">
+                  {info.sizes.join(' · ')}
+                </p>
+              </div>
+              <div className="text-left shrink-0">
+                <p className="text-base font-extrabold text-emerald-700 tabular-nums">
+                  {formatNumber(info.pairs)} جفت
+                </p>
+                <p className="text-xs text-[var(--text-secondary)] tabular-nums">
+                  {formatMoney(info.value, currency)}
+                </p>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tab === 'sizes' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {groupedBySize.map(([sName, info]) => (
+            <div key={sName} className="glass-panel rounded-2xl p-4 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-extrabold text-[var(--text-primary)] tabular-nums" dir="ltr">
+                  {sName}
+                </h3>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                  برندها: {info.brands.join('، ')}
+                </p>
+              </div>
+              <div className="text-left shrink-0">
+                <p className="text-base font-extrabold text-emerald-700 tabular-nums">
+                  {formatNumber(info.pairs)} جفت
+                </p>
+                <p className="text-xs text-[var(--text-secondary)] tabular-nums">
+                  {formatMoney(info.value, currency)}
+                </p>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Total Inventory Value Banner matching mockup */}
+      <div className="glass-panel rounded-2xl p-5 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="w-12 h-12 rounded-xl bg-sky-700 text-white flex items-center justify-center shrink-0">
+            <Warehouse className="w-6 h-6" />
+          </div>
+          <div>
+            <p className="text-xs font-semibold text-[var(--text-muted)]">
+              ارزش کل موجودی ({formatNumber(totalPairs)} جفت)
+            </p>
+            <p className="text-xl sm:text-2xl font-extrabold text-[var(--text-primary)] tabular-nums">
+              {formatMoney(totalValue, currency)}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Add/Edit Modal */}
+      <Modal
+        open={Boolean(editing)}
+        title={isNew ? 'افزودن لاستیک به انبار' : 'ویرایش موجودی لاستیک'}
+        onClose={() => setEditing(null)}
+      >
+        <form onSubmit={handleSave} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1.5">
+                برند
+              </label>
+              <input
+                type="text"
+                required
+                value={brand}
+                onChange={(e) => setBrand(e.target.value)}
+                className="input-field w-full h-11 px-3 rounded-xl text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1.5">
+                سایز
+              </label>
+              <input
+                type="text"
+                required
+                value={size}
+                onChange={(e) => setSize(e.target.value)}
+                className="input-field w-full h-11 px-3 rounded-xl text-sm tabular-nums"
+                dir="ltr"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1.5">
+                تعداد جفت
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={pairsStr}
+                onChange={(e) => setPairsStr(e.target.value)}
+                className="input-field w-full h-11 px-3 rounded-xl text-sm font-bold tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1.5">
+                قیمت خرید ({getCurrencyLabel(currency)})
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={purchaseStr}
+                onChange={(e) => setPurchaseStr(e.target.value)}
+                className="input-field w-full h-11 px-3 rounded-xl text-sm font-bold tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1.5">
+                قیمت فروش ({getCurrencyLabel(currency)})
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={saleStr}
+                onChange={(e) => setSaleStr(e.target.value)}
+                className="input-field w-full h-11 px-3 rounded-xl text-sm font-bold tabular-nums"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1.5">
+              یادداشت
+            </label>
+            <input
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              className="input-field w-full h-11 px-3 rounded-xl text-sm"
+            />
+          </div>
+
+          <button
+            type="submit"
+            className="btn-primary w-full h-12 rounded-xl text-sm font-bold cursor-pointer"
+          >
+            ذخیره اطلاعات انبار
+          </button>
+        </form>
+      </Modal>
+
+      {/* Delete confirmation */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        title="تایید حذف لاستیک"
+        onClose={() => setDeleteTarget(null)}
+        maxWidth="max-w-sm"
+      >
+        {deleteTarget && (
+          <div className="space-y-4 text-sm">
+            <p className="text-[var(--text-primary)]">
+              آیا از حذف <strong>{deleteTarget.brand} {deleteTarget.size}</strong> از انبار مطمئن هستید؟
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="h-11 rounded-xl bg-black/8 hover:bg-black/14 font-bold text-[var(--text-primary)] cursor-pointer"
+              >
+                انصراف
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onDeleteTire(deleteTarget.id);
+                  setDeleteTarget(null);
+                }}
+                className="btn-danger h-11 rounded-xl font-bold cursor-pointer"
+              >
+                حذف
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}

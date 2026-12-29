@@ -1,0 +1,6 @@
+{
+  "name": "دفتر مالی MR",
+  "description": "مدیریت هوشمند لاستیک‌فروشی و دفتر مالی هفتگی: خرید و فروش لاستیک، موجودی انبار، بدهی‌ها، طلب‌ها، رسید، گزارش‌ها و پشتیبان‌گیری.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
