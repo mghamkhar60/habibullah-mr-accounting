@@ -41,8 +41,15 @@ jobs:
         run: npm install --no-save --package-lock=false @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
 
       - name: Create Android project
+        - name: Create Android project
         run: |
-          npx cap init "دفتر مالی MR" com.habibullah.mraccounting --web-dir dist
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.habibullah.mraccounting",
+            "appName": "دفتر مالی MR",
+            "webDir": "dist"
+          }
+          EOF
           npx cap add android
           npx cap sync android
 
