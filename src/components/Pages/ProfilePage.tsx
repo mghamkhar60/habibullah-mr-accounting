@@ -1,12 +1,20 @@
 import { FormEvent, useState } from 'react';
 import {
   Archive,
+  Check,
   CloudUpload,
+  Copy,
   Info,
+  Instagram,
   Lock,
+  Mail,
+  MapPin,
+  MessageCircle,
   Pencil,
   Phone,
   Settings,
+  Trash2,
+  UserRound,
 } from 'lucide-react';
 import { AppState, PageId, UserProfile } from '../../types';
 import { APP_IMAGES } from '../../assets';
@@ -20,6 +28,12 @@ interface ProfilePageProps {
   onLockNow: () => void;
 }
 
+const CREATOR_NAME = 'محمدرضا احمدی';
+const CREATOR_EMAIL = 'mghamkhar60@gmail.com';
+const CREATOR_PHONE = '0728134272';
+const CREATOR_WHATSAPP = '0782454455';
+const CREATOR_WHATSAPP_URL = 'https://wa.me/93782454455';
+
 export function ProfilePage({
   state,
   onUpdateProfile,
@@ -30,16 +44,49 @@ export function ProfilePage({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<UserProfile>(profile);
   const [showAbout, setShowAbout] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const handleCopy = async (key: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000);
+    } catch {
+      // Clipboard may be blocked in restricted contexts
+    }
+  };
 
   const handleSave = (e: FormEvent) => {
     e.preventDefault();
-    onUpdateProfile(draft);
+    onUpdateProfile({
+      ...draft,
+      name: draft.name.trim(),
+      role: draft.role.trim(),
+      phone: draft.phone.trim(),
+      whatsapp: (draft.whatsapp || '').trim(),
+      rubika: (draft.rubika || '').trim(),
+      instagram: (draft.instagram || '').trim(),
+      email: draft.email.trim(),
+      shopAddress: draft.shopAddress.trim(),
+    });
     setEditing(false);
   };
 
+  const cleanInstagram = (profile.instagram || '').replace(/^@/, '').trim();
+  const instagramUrl = cleanInstagram
+    ? cleanInstagram.startsWith('http')
+      ? cleanInstagram
+      : `https://instagram.com/${cleanInstagram}`
+    : '';
+  const displayInstagram = profile.instagram?.trim()
+    ? profile.instagram.startsWith('http') || profile.instagram.startsWith('@')
+      ? profile.instagram.trim()
+      : `@${profile.instagram.trim()}`
+    : '';
+
   return (
     <div className="max-w-xl mx-auto space-y-4">
-      {/* Header Card matching mockup */}
+      {/* Header Card */}
       <div className="glass-dark rounded-3xl p-6 text-center space-y-3">
         <div className="w-24 h-24 mx-auto rounded-full overflow-hidden border-4 border-white/25 shadow-xl">
           <ImageWithFallback
@@ -69,7 +116,7 @@ export function ProfilePage({
         </button>
       </div>
 
-      {/* Menu rows matching mockup */}
+      {/* Menu rows */}
       <div className="space-y-2.5">
         <button
           type="button"
@@ -89,10 +136,25 @@ export function ProfilePage({
         </button>
         <button
           type="button"
+          onClick={() => onNavigate('trash')}
+          className="glass-dark w-full rounded-2xl px-5 py-4 flex items-center justify-between hover:bg-white/10 transition-colors cursor-pointer"
+        >
+          <span className="text-sm font-bold text-white flex items-center gap-2">
+            سطل زباله
+            {state.trash.length > 0 && (
+              <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center tabular-nums">
+                {state.trash.length}
+              </span>
+            )}
+          </span>
+          <Trash2 className="w-5 h-5 text-rose-300" />
+        </button>
+        <button
+          type="button"
           onClick={() => onNavigate('settings')}
           className="glass-dark w-full rounded-2xl px-5 py-4 flex items-center justify-between hover:bg-white/10 transition-colors cursor-pointer"
         >
-          <span className="text-sm font-bold text-white">تنظیمات برنامه</span>
+          <span className="text-sm font-bold text-white">تنظیمات برنامه و چاپگر</span>
           <Settings className="w-5 h-5 text-cyan-300" />
         </button>
         <button
@@ -103,10 +165,10 @@ export function ProfilePage({
           <span className="text-sm font-bold text-white">درباره برنامه</span>
           <Info className="w-5 h-5 text-cyan-300" />
         </button>
-        <div className="glass-dark w-full rounded-2xl px-5 py-4 flex items-center justify-between">
-          <span className="text-sm font-bold text-white">آدرس فروشگاه</span>
-          <span className="text-xs text-[var(--text-on-dark-muted)] flex items-center gap-1.5 truncate max-w-[60%]">
-            <Phone className="w-3.5 h-3.5 shrink-0" />
+        <div className="glass-dark w-full rounded-2xl px-5 py-4 flex items-center justify-between gap-3">
+          <span className="text-sm font-bold text-white shrink-0">آدرس فروشگاه</span>
+          <span className="text-xs text-[var(--text-on-dark-muted)] flex items-center gap-1.5 truncate max-w-[65%]">
+            <MapPin className="w-3.5 h-3.5 shrink-0 text-cyan-300" />
             {profile.shopAddress || 'ثبت نشده'}
           </span>
         </div>
@@ -123,7 +185,157 @@ export function ProfilePage({
         </button>
       )}
 
-      <p className="text-center text-xs text-[var(--text-on-dark-muted)] pt-2">
+      {/* Creator & Contact Info at bottom of Profile list */}
+      <div className="glass-dark rounded-3xl p-5 space-y-3 border border-white/18">
+        <div className="flex items-center justify-between gap-3 pb-3 border-b border-white/12">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-cyan-500/25 border border-cyan-300/40 text-cyan-200 flex items-center justify-center shrink-0">
+              <UserRound className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-[11px] font-semibold text-[var(--text-on-dark-muted)]">
+                سازنده برنامه
+              </p>
+              <p className="text-base font-extrabold text-white">{CREATOR_NAME}</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Phone */}
+        <div className="flex items-center justify-between gap-2 rounded-2xl bg-white/8 px-3.5 py-2.5">
+          <a
+            href={`tel:${CREATOR_PHONE}`}
+            className="flex items-center gap-2.5 min-w-0 flex-1 text-white hover:text-cyan-200 transition-colors"
+          >
+            <span className="w-8 h-8 rounded-lg bg-sky-500/25 text-sky-300 flex items-center justify-center shrink-0">
+              <Phone className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[10px] text-[var(--text-on-dark-muted)]">شماره تماس</p>
+              <p className="text-sm font-bold tabular-nums text-right" dir="ltr">
+                {CREATOR_PHONE}
+              </p>
+            </div>
+          </a>
+          <button
+            type="button"
+            onClick={() => handleCopy('phone', CREATOR_PHONE)}
+            className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 cursor-pointer"
+            aria-label="کپی شماره تماس"
+          >
+            {copiedKey === 'phone' ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+
+        {/* WhatsApp */}
+        <div className="flex items-center justify-between gap-2 rounded-2xl bg-white/8 px-3.5 py-2.5">
+          <a
+            href={CREATOR_WHATSAPP_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-2.5 min-w-0 flex-1 text-white hover:text-emerald-300 transition-colors"
+          >
+            <span className="w-8 h-8 rounded-lg bg-emerald-500/25 text-emerald-300 flex items-center justify-center shrink-0">
+              <MessageCircle className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[10px] text-[var(--text-on-dark-muted)]">واتساپ (WhatsApp)</p>
+              <p className="text-sm font-bold tabular-nums text-right" dir="ltr">
+                {CREATOR_WHATSAPP}
+              </p>
+            </div>
+          </a>
+          <button
+            type="button"
+            onClick={() => handleCopy('whatsapp', CREATOR_WHATSAPP)}
+            className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 cursor-pointer"
+            aria-label="کپی شماره واتساپ"
+          >
+            {copiedKey === 'whatsapp' ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+
+        {/* Email */}
+        <div className="flex items-center justify-between gap-2 rounded-2xl bg-white/8 px-3.5 py-2.5">
+          <a
+            href={`mailto:${CREATOR_EMAIL}`}
+            className="flex items-center gap-2.5 min-w-0 flex-1 text-white hover:text-cyan-200 transition-colors"
+          >
+            <span className="w-8 h-8 rounded-lg bg-amber-500/25 text-amber-300 flex items-center justify-center shrink-0">
+              <Mail className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[10px] text-[var(--text-on-dark-muted)]">ایمیل</p>
+              <p className="text-xs sm:text-sm font-bold truncate text-right" dir="ltr">
+                {CREATOR_EMAIL}
+              </p>
+            </div>
+          </a>
+          <button
+            type="button"
+            onClick={() => handleCopy('email', CREATOR_EMAIL)}
+            className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 cursor-pointer"
+            aria-label="کپی ایمیل"
+          >
+            {copiedKey === 'email' ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+
+        {/* Instagram */}
+        <div className="flex items-center justify-between gap-2 rounded-2xl bg-white/8 px-3.5 py-2.5">
+          {instagramUrl ? (
+            <a
+              href={instagramUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-2.5 min-w-0 flex-1 text-white hover:text-pink-300 transition-colors"
+            >
+              <span className="w-8 h-8 rounded-lg bg-pink-500/25 text-pink-300 flex items-center justify-center shrink-0">
+                <Instagram className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[10px] text-[var(--text-on-dark-muted)]">اینستاگرام (Instagram)</p>
+                <p className="text-sm font-bold truncate text-right" dir="ltr">
+                  {displayInstagram}
+                </p>
+              </div>
+            </a>
+          ) : (
+            <div className="flex items-center gap-2.5 min-w-0 flex-1 text-white">
+              <span className="w-8 h-8 rounded-lg bg-pink-500/25 text-pink-300 flex items-center justify-center shrink-0">
+                <Instagram className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[10px] text-[var(--text-on-dark-muted)]">اینستاگرام (Instagram)</p>
+                <p className="text-xs text-white/75">هنوز ثبت نشده</p>
+              </div>
+            </div>
+          )}
+          {instagramUrl ? (
+            <button
+              type="button"
+              onClick={() => handleCopy('instagram', displayInstagram)}
+              className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 cursor-pointer"
+              aria-label="کپی آیدی اینستاگرام"
+            >
+              {copiedKey === 'instagram' ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setDraft(profile);
+                setEditing(true);
+              }}
+              className="h-8 px-3 rounded-lg bg-white/12 hover:bg-white/22 text-xs font-bold text-white shrink-0 cursor-pointer"
+            >
+              افزودن آیدی
+            </button>
+          )}
+        </div>
+      </div>
+
+      <p className="text-center text-xs text-[var(--text-on-dark-muted)] pt-1">
         با MR همیشه یک قدم جلوتر باشید
       </p>
 
@@ -167,17 +379,60 @@ export function ProfilePage({
               />
             </div>
           </div>
-          <div>
-            <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1">
-              ایمیل
-            </label>
-            <input
-              type="email"
-              value={draft.email}
-              onChange={(e) => setDraft((d) => ({ ...d, email: e.target.value }))}
-              className="input-field w-full h-11 px-3 rounded-xl text-sm"
-              dir="ltr"
-            />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1">
+                شماره واتساپ
+              </label>
+              <input
+                type="tel"
+                value={draft.whatsapp || ''}
+                onChange={(e) => setDraft((d) => ({ ...d, whatsapp: e.target.value }))}
+                placeholder="0782454455"
+                className="input-field w-full h-11 px-3 rounded-xl text-sm tabular-nums"
+                dir="ltr"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1">
+                اینستاگرام
+              </label>
+              <input
+                type="text"
+                value={draft.instagram || ''}
+                onChange={(e) => setDraft((d) => ({ ...d, instagram: e.target.value }))}
+                placeholder="@your_page"
+                className="input-field w-full h-11 px-3 rounded-xl text-sm"
+                dir="ltr"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1">
+                روبیکا (اختیاری)
+              </label>
+              <input
+                type="tel"
+                value={draft.rubika || ''}
+                onChange={(e) => setDraft((d) => ({ ...d, rubika: e.target.value }))}
+                placeholder="09011925082"
+                className="input-field w-full h-11 px-3 rounded-xl text-sm tabular-nums"
+                dir="ltr"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1">
+                ایمیل
+              </label>
+              <input
+                type="email"
+                value={draft.email}
+                onChange={(e) => setDraft((d) => ({ ...d, email: e.target.value }))}
+                className="input-field w-full h-11 px-3 rounded-xl text-sm"
+                dir="ltr"
+              />
+            </div>
           </div>
           <div>
             <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1">
@@ -199,13 +454,22 @@ export function ProfilePage({
         </form>
       </Modal>
 
-      <Modal open={showAbout} title={`درباره ${settings.appName}`} onClose={() => setShowAbout(false)} maxWidth="max-w-sm">
+      <Modal
+        open={showAbout}
+        title={`درباره ${settings.appName}`}
+        onClose={() => setShowAbout(false)}
+        maxWidth="max-w-sm"
+      >
         <div className="space-y-3 text-sm text-[var(--text-primary)] leading-relaxed">
           <p>
-            <strong>{settings.appName}</strong> یک برنامه جامع مدیریت مالی و حسابداری مخصوص لاستیک‌فروشی‌ها و فروشگاه‌های خودرویی است.
+            <strong>{settings.appName}</strong> یک برنامه جامع مدیریت مالی و حسابداری مخصوص
+            لاستیک‌فروشی‌ها و فروشگاه‌های خودرویی است.
           </p>
           <p className="text-xs text-[var(--text-muted)]">
-            تمامی اطلاعات شما به‌صورت خودکار در حافظه دستگاه ذخیره می‌شود و در بخش پشتیبان‌گیری می‌توانید خروجی JSON، Excel، CSV و PDF تهیه کنید.
+            سازنده برنامه: <strong>{CREATOR_NAME}</strong>
+            <br />
+            تمامی اطلاعات شما به‌صورت خودکار در حافظه دستگاه ذخیره می‌شود و در بخش پشتیبان‌گیری
+            می‌توانید خروجی JSON، Excel، CSV و PDF تهیه کنید.
           </p>
         </div>
       </Modal>

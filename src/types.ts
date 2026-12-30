@@ -11,6 +11,8 @@ export type PageId =
   | 'reports'
   | 'settings'
   | 'backup'
+  | 'trash'
+  | 'photos'
   | 'profile';
 
 export type ThemeId = 'teal' | 'green' | 'purple' | 'gold';
@@ -25,6 +27,7 @@ export type CurrencyId = 'AFN' | 'USD' | 'IRT';
 export type DateSystem = 'shamsi' | 'miladi';
 export type FontFamilyId = 'vazirmatn' | 'tahoma' | 'system';
 export type FontSizeId = 'sm' | 'md' | 'lg';
+export type PaperSizeId = 'thermal58' | 'a4';
 export type ReportPeriod = 'week' | 'month' | 'year' | 'all';
 export type ReportCategory =
   | 'sales'
@@ -42,6 +45,7 @@ export interface TireItem {
   purchasePrice: number;
   salePrice: number;
   note?: string;
+  image?: string;
 }
 
 export type TransactionType = 'income' | 'expense';
@@ -124,6 +128,16 @@ export interface ReceiptData {
   itemsSummary?: string;
 }
 
+export interface PrintSettings {
+  paperSize: PaperSizeId; // 'thermal58' (6cm) | 'a4'
+  bluetoothPrinterName: string;
+  thermalWidthPx: 384 | 576; // 384 = 58mm/6cm, 576 = 80mm
+  printDarkness: 'normal' | 'dark';
+  showShopAddress: boolean;
+  showFooterNote: boolean;
+  footerNote: string;
+}
+
 export interface AppSettings {
   appName: string;
   subtitle: string;
@@ -136,14 +150,49 @@ export interface AppSettings {
   pinEnabled: boolean;
   pinCode: string;
   notificationsEnabled: boolean;
+  print: PrintSettings;
 }
 
 export interface UserProfile {
   name: string;
   role: string;
   phone: string;
+  whatsapp?: string;
+  rubika?: string;
+  instagram?: string;
   email: string;
   shopAddress: string;
+}
+
+export type TrashItemKind =
+  | 'sale'
+  | 'purchase'
+  | 'transaction'
+  | 'debt'
+  | 'receivable'
+  | 'inventory';
+
+export interface TrashItem {
+  id: string;
+  kind: TrashItemKind;
+  label: string;
+  summary: string;
+  amount?: number;
+  deletedAt: string; // ISO timestamp
+  payload:
+    | SaleRecord
+    | PurchaseRecord
+    | Transaction
+    | DebtItem
+    | ReceivableItem
+    | TireItem;
+}
+
+export interface TirePhotoMeta {
+  brand: string;
+  size?: string;
+  label?: string;
+  confirmed?: boolean;
 }
 
 export interface AppState {
@@ -153,6 +202,8 @@ export interface AppState {
   receivables: ReceivableItem[];
   purchases: PurchaseRecord[];
   sales: SaleRecord[];
+  trash: TrashItem[];
+  photoMeta: Record<string, TirePhotoMeta>;
   settings: AppSettings;
   profile: UserProfile;
   lastReceipt: ReceiptData | null;

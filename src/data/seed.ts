@@ -1,15 +1,28 @@
 import { AppState } from '../types';
 import { getPersianWeekDays } from '../utils/format';
 
-export const TIRE_BRANDS = ['Sicuro', 'Rockpiller', 'Arivo', 'Michelin', 'Bridgestone', 'Hankook', 'Linglong'];
+export const TIRE_BRANDS = [
+  'Sicuro',
+  'Rockpillar',
+  'Arivo',
+  'X-Ran',
+  'Michelin',
+  'Bridgestone',
+  'Hankook',
+  'Linglong',
+];
 export const TIRE_SIZES = [
+  '315/80R22.5',
+  '385/65R22.5',
+  '385/55R22.5',
+  '295/80R22.5',
+  '12.00R24',
+  '11R22.5',
   '185/65R15',
   '195/65R15',
   '205/55R16',
   '215/60R16',
   '225/60R17',
-  '235/65R17',
-  '265/65R17',
 ];
 
 export const TRANSACTION_CATEGORIES = [
@@ -35,40 +48,44 @@ export function createInitialState(): AppState {
   return {
     inventory: [
       {
-        id: 'tire_sicuro_195',
+        id: 'tire_sicuro_385',
         brand: 'Sicuro',
-        size: '195/65R15',
+        size: '385/55R22.5',
         pairs: 19,
-        purchasePrice: 4500,
-        salePrice: 5200,
-        note: 'پرفروش‌ترین سایز شهری',
+        purchasePrice: 28000,
+        salePrice: 31500,
+        note: 'مخصوص محور جلو و تریلی',
+        image: '/src/assets/images/art_tire_sicuro_385_1798643811849.jpg',
       },
       {
-        id: 'tire_rockpiller_205',
-        brand: 'Rockpiller',
-        size: '205/55R16',
+        id: 'tire_rockpillar_315',
+        brand: 'Rockpillar',
+        size: '315/80R22.5',
         pairs: 12,
-        purchasePrice: 5200,
-        salePrice: 6100,
-        note: 'مناسب موترهای سدان',
+        purchasePrice: 24500,
+        salePrice: 27800,
+        note: 'مدل RA78 پرفروش جاده‌ای',
+        image: '/src/assets/images/art_tire_rockpillar_ra78_1798643812997.jpg',
       },
       {
-        id: 'tire_arivo_225',
+        id: 'tire_arivo_315',
         brand: 'Arivo',
-        size: '225/60R17',
+        size: '315/80R22.5',
         pairs: 8,
-        purchasePrice: 6800,
-        salePrice: 7900,
-        note: 'شاسی‌بلند و کراس‌اوور',
+        purchasePrice: 22000,
+        salePrice: 25200,
+        note: 'آج زیگزاگ فرمان',
+        image: '/src/assets/images/art_tire_zigzag_steer_1798643809132.jpg',
       },
       {
-        id: 'tire_michelin_215',
-        brand: 'Michelin',
-        size: '215/60R16',
+        id: 'tire_xran_1200',
+        brand: 'X-Ran',
+        size: '12.00R24',
         pairs: 4,
-        purchasePrice: 8200,
-        salePrice: 9500,
-        note: 'درجه یک وارداتی',
+        purchasePrice: 31000,
+        salePrice: 34800,
+        note: 'آج شش‌ضلعی معدنی سنگین',
+        image: '/src/assets/images/art_tire_hex_mining_1798643810033.jpg',
       },
     ],
     debts: [
@@ -287,9 +304,11 @@ export function createInitialState(): AppState {
         date: d2,
       },
     ],
+    trash: [],
+    photoMeta: {},
     settings: {
       appName: 'دفتر مالی MR',
-      subtitle: 'مدیریت هوشمند لاستیک‌فروشی',
+      subtitle: 'لاستیک‌فروشی حبیب‌الله نورزایی',
       theme: 'teal',
       menuStyle: 'liquid-glass',
       currency: 'AFN',
@@ -299,13 +318,25 @@ export function createInitialState(): AppState {
       pinEnabled: false,
       pinCode: '1234',
       notificationsEnabled: true,
+      print: {
+        paperSize: 'thermal58',
+        bluetoothPrinterName: '',
+        thermalWidthPx: 384,
+        printDarkness: 'normal',
+        showShopAddress: true,
+        showFooterNote: true,
+        footerNote: 'از خرید شما سپاسگزاریم — لاستیک‌فروشی حبیب‌الله نورزایی',
+      },
     },
     profile: {
       name: 'محمدرضا احمدی',
       role: 'مدیر کل',
       phone: '0790431765',
-      email: 'mr.tireshop@example.com',
-      shopAddress: 'کابل، جاده میوند، فروشگاه لاستیک MR',
+      whatsapp: '0728134272',
+      rubika: '09011925082',
+      instagram: '',
+      email: 'mghamkhar60@gmail.com',
+      shopAddress: 'هرات، اسلام قلعه، گمرک، پارکینگ خارجی‌ها، روبروی درب خروج گمرک',
     },
     lastReceipt: {
       id: 'RCP-1042',
@@ -337,7 +368,14 @@ export function loadState(): AppState {
     if (!raw) return createInitialState();
     const parsed = JSON.parse(raw) as Partial<AppState>;
     const defaults = createInitialState();
-    const mergedSettings = { ...defaults.settings, ...(parsed.settings || {}) };
+    const mergedSettings = {
+      ...defaults.settings,
+      ...(parsed.settings || {}),
+      print: {
+        ...defaults.settings.print,
+        ...(parsed.settings?.print || {}),
+      },
+    };
     if (!VALID_MENU_STYLES.has(mergedSettings.menuStyle)) {
       mergedSettings.menuStyle = 'liquid-glass';
     }
@@ -348,6 +386,9 @@ export function loadState(): AppState {
       receivables: Array.isArray(parsed.receivables) ? parsed.receivables : defaults.receivables,
       purchases: Array.isArray(parsed.purchases) ? parsed.purchases : defaults.purchases,
       sales: Array.isArray(parsed.sales) ? parsed.sales : defaults.sales,
+      trash: Array.isArray(parsed.trash) ? parsed.trash : [],
+      photoMeta:
+        parsed.photoMeta && typeof parsed.photoMeta === 'object' ? parsed.photoMeta : {},
       settings: mergedSettings,
       profile: { ...defaults.profile, ...(parsed.profile || {}) },
       lastReceipt: parsed.lastReceipt !== undefined ? parsed.lastReceipt : defaults.lastReceipt,

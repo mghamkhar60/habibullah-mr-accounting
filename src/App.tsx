@@ -7,6 +7,7 @@ import {
   FileBarChart2,
   Handshake,
   Home,
+  Images,
   Menu,
   Package,
   PlusCircle,
@@ -14,18 +15,26 @@ import {
   Settings,
   ShoppingCart,
   Store,
+  Trash2,
   UserRound,
   X,
 } from 'lucide-react';
 import {
   AppSettings,
   AppState,
+  DebtItem,
   PageId,
+  PurchaseRecord,
+  ReceivableItem,
+  SaleRecord,
   TireItem,
+  TirePhotoMeta,
   Transaction,
+  TrashItem,
   UserProfile,
 } from './types';
 import { createInitialState, loadState, saveState } from './data/seed';
+import { findTirePhoto } from './data/tireCatalog';
 import { getTodayISO, makeId } from './utils/format';
 import { APP_IMAGES } from './assets';
 import { ImageWithFallback } from './components/ImageWithFallback';
@@ -46,6 +55,8 @@ import { ArchivePage } from './components/Pages/ArchivePage';
 import { ReportsPage } from './components/Pages/ReportsPage';
 import { SettingsPage } from './components/Pages/SettingsPage';
 import { BackupPage } from './components/Pages/BackupPage';
+import { TrashPage } from './components/Pages/TrashPage';
+import { PhotosPage } from './components/Pages/PhotosPage';
 import { ProfilePage } from './components/Pages/ProfilePage';
 
 interface NavItem {
@@ -69,6 +80,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     title: 'حساب‌ها و انبار',
     items: [
       { id: 'inventory', label: 'موجودی انبار', icon: Package },
+      { id: 'photos', label: 'عکس‌های لاستیک‌ها', icon: Images },
       { id: 'debts', label: 'بدهی‌ها', icon: CreditCard },
       { id: 'receivables', label: 'طلب‌ها', icon: Handshake },
       { id: 'archive', label: 'آرشیو تراکنش‌ها', icon: Archive },
@@ -79,6 +91,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { id: 'reports', label: 'گزارش‌ها و PDF', icon: FileBarChart2 },
       { id: 'backup', label: 'پشتیبان‌گیری', icon: CloudUpload },
+      { id: 'trash', label: 'سطل زباله', icon: Trash2 },
       { id: 'settings', label: 'تنظیمات', icon: Settings },
       { id: 'profile', label: 'پروفایل کاربری', icon: UserRound },
     ],
@@ -99,6 +112,7 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [locked, setLocked] = useState<boolean>(() => state.settings.pinEnabled);
   const [toast, setToast] = useState<string | null>(null);
+  const [initialPhotoId, setInitialPhotoId] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -145,6 +159,11 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const openPhotos = (photoId?: string) => {
+    setInitialPhotoId(photoId || null);
+    navigate('photos');
+  };
+
   // --- Handlers ---
 
   const handlePurchase = (payload: PurchasePayload) => {
@@ -169,10 +188,13 @@ export default function App() {
                   newTotalPairs
               )
             : payload.pricePerPair;
+        const resolvedImage =
+          payload.image || existing.image || findTirePhoto(payload.brand, payload.size, prev.photoMeta);
         nextInventory[idx] = {
           ...existing,
           pairs: newTotalPairs,
           purchasePrice: weightedCost,
+          image: resolvedImage,
         };
       } else {
         nextInventory.unshift({
@@ -182,6 +204,7 @@ export default function App() {
           pairs: payload.pairs,
           purchasePrice: payload.pricePerPair,
           salePrice: Math.round(payload.pricePerPair * 1.15),
+          image: payload.image || findTirePhoto(payload.brand, payload.size, prev.photoMeta),
         });
       }
 
@@ -249,7 +272,6 @@ export default function App() {
     });
 
     notify(`خرید ${payload.pairs} جفت ${payload.brand} ثبت شد`);
-    navigate('inventory');
   };
 
   const handleSale = (payload: SalePayload) => {
@@ -529,6 +551,105 @@ export default function App() {
     notify('پروفایل کاربری بروزرسانی شد');
   };
 
+  const handleRestoreTrash = (trashId: string) => {
+    const entry = state.trash.find((t) => t.id === trashId);
+    if (!entry) return;
+
+    setState((prev) => {
+      const nextTrash = prev.trash.filter((t) => t.id !== trashId);
+      switch (entry.kind) {
+        case 'sale': {
+          const item = entry.payload as SaleRecord;
+          const exists = prev.sales.some((s) => s.id === item.id);
+          return { ...prev, trash: nextTrash, sales: exists ? prev.sales : [item, ...prev.sales] };
+        }
+        case 'purchase': {
+          const item = entry.payload as PurchaseRecord;
+          const exists = prev.purchases.some((p) => p.id === item.id);
+          return {
+            ...prev,
+            trash: nextTrash,
+            purchases: exists ? prev.purchases : [item, ...prev.purchases],
+          };
+        }
+        case 'transaction': {
+          const item = entry.payload as Transaction;
+          const exists = prev.transactions.some((t) => t.id === item.id);
+          return {
+            ...prev,
+            trash: nextTrash,
+            transactions: exists ? prev.transactions : [item, ...prev.transactions],
+          };
+        }
+        case 'debt': {
+          const item = entry.payload as DebtItem;
+          const exists = prev.debts.some((d) => d.id === item.id);
+          return { ...prev, trash: nextTrash, debts: exists ? prev.debts : [item, ...prev.debts] };
+        }
+        case 'receivable': {
+          const item = entry.payload as ReceivableItem;
+          const exists = prev.receivables.some((r) => r.id === item.id);
+          return {
+            ...prev,
+            trash: nextTrash,
+            receivables: exists ? prev.receivables : [item, ...prev.receivables],
+          };
+        }
+        case 'inventory': {
+          const item = entry.payload as TireItem;
+          const exists = prev.inventory.some((i) => i.id === item.id);
+          return {
+            ...prev,
+            trash: nextTrash,
+            inventory: exists ? prev.inventory : [item, ...prev.inventory],
+          };
+        }
+        default:
+          return { ...prev, trash: nextTrash };
+      }
+    });
+
+    notify(`«${entry.label}» از سطل زباله بازگردانی شد`);
+  };
+
+  const handlePermanentDeleteTrash = (trashId: string) => {
+    setState((prev) => ({ ...prev, trash: prev.trash.filter((t) => t.id !== trashId) }));
+    notify('مورد به‌صورت دائمی حذف شد');
+  };
+
+  const handleEmptyTrash = () => {
+    setState((prev) => ({ ...prev, trash: [] }));
+    notify('سطل زباله خالی شد');
+  };
+
+  const handleSavePhotoMeta = (
+    photoId: string,
+    meta: TirePhotoMeta,
+    applyToInventory: boolean,
+    photoSrc: string
+  ) => {
+    const brandLower = meta.brand.trim().toLowerCase();
+    setState((prev) => ({
+      ...prev,
+      photoMeta: {
+        ...prev.photoMeta,
+        [photoId]: meta,
+      },
+      inventory: applyToInventory
+        ? prev.inventory.map((item) =>
+            item.brand.trim().toLowerCase() === brandLower
+              ? { ...item, image: photoSrc }
+              : item
+          )
+        : prev.inventory,
+    }));
+    notify(
+      applyToInventory
+        ? `برند «${meta.brand}» ذخیره شد و عکس در لیست موجودی اعمال گردید`
+        : `مشخصات برند «${meta.brand}» ذخیره شد`
+    );
+  };
+
   // Optional 4-digit PIN lock screen
   if (locked && state.settings.pinEnabled) {
     return (
@@ -596,7 +717,12 @@ export default function App() {
                     }`}
                   >
                     <Icon className="w-5 h-5 shrink-0" />
-                    <span className="truncate">{item.label}</span>
+                    <span className="truncate flex-1 text-right">{item.label}</span>
+                    {item.id === 'trash' && state.trash.length > 0 && (
+                      <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center tabular-nums">
+                        {state.trash.length}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -676,21 +802,116 @@ export default function App() {
 
         {/* Active Page Viewport */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-32 lg:pb-32 max-w-6xl w-full mx-auto">
-          {page === 'dashboard' && <DashboardPage state={state} onNavigate={navigate} />}
-          {page === 'purchase' && <PurchasePage state={state} onSubmit={handlePurchase} />}
-          {page === 'sale' && <SalePage state={state} onSubmit={handleSale} />}
-          {page === 'receipt' && <ReceiptPage state={state} onNavigate={navigate} />}
+          {page === 'dashboard' && (
+            <DashboardPage
+              state={state}
+              onNavigate={navigate}
+              onOpenPhotos={openPhotos}
+            />
+          )}
+          {page === 'purchase' && (
+            <PurchasePage
+              state={state}
+              onSubmit={handlePurchase}
+              onOpenPhotos={openPhotos}
+              onDeletePurchase={(id) => {
+                setState((prev) => {
+                  const target = prev.purchases.find((p) => p.id === id);
+                  if (!target) return prev;
+                  const trashItem: TrashItem = {
+                    id: makeId('trash'),
+                    kind: 'purchase',
+                    label: `خرید از ${target.supplierName}`,
+                    summary: `${target.pairs} جفت ${target.brand} ${target.size}`,
+                    amount: target.total,
+                    deletedAt: new Date().toISOString(),
+                    payload: target,
+                  };
+                  return {
+                    ...prev,
+                    purchases: prev.purchases.filter((p) => p.id !== id),
+                    trash: [trashItem, ...prev.trash],
+                  };
+                });
+                notify('سابقه خرید به سطل زباله منتقل شد');
+              }}
+            />
+          )}
+          {page === 'sale' && (
+            <SalePage
+              state={state}
+              onSubmit={handleSale}
+              onOpenPhotos={openPhotos}
+              onDeleteSale={(id) => {
+                setState((prev) => {
+                  const target = prev.sales.find((s) => s.id === id);
+                  if (!target) return prev;
+                  const trashItem: TrashItem = {
+                    id: makeId('trash'),
+                    kind: 'sale',
+                    label: `فروش به ${target.customerName}`,
+                    summary: `${target.pairs} جفت ${target.brand} ${target.size}`,
+                    amount: target.total,
+                    deletedAt: new Date().toISOString(),
+                    payload: target,
+                  };
+                  return {
+                    ...prev,
+                    sales: prev.sales.filter((s) => s.id !== id),
+                    trash: [trashItem, ...prev.trash],
+                  };
+                });
+                notify('سابقه فروش به سطل زباله منتقل شد');
+              }}
+              onOpenSaleReceipt={(sale: SaleRecord) => {
+                setState((prev) => ({
+                  ...prev,
+                  lastReceipt: {
+                    id: `RCP-${sale.id.slice(-4).toUpperCase()}`,
+                    kind: 'sale',
+                    partyName: sale.customerName,
+                    phone: sale.customerPhone,
+                    plateNumber: sale.plateNumber,
+                    amount: sale.paid,
+                    totalAmount: sale.total,
+                    remainingAmount: sale.remaining,
+                    reason: `فروش لاستیک ${sale.brand}`,
+                    itemsSummary: `${sale.pairs} جفت ${sale.brand} ${sale.size}`,
+                    date: sale.date,
+                  },
+                }));
+                navigate('receipt');
+              }}
+            />
+          )}
+          {page === 'receipt' && (
+            <ReceiptPage state={state} onNavigate={navigate} onNotify={notify} />
+          )}
           {page === 'debts' && (
             <DebtsPage
               state={state}
               onPayDebt={handlePayDebt}
               onAddDebt={handleAddDebt}
               onDeleteDebt={(id) => {
-                setState((prev) => ({
-                  ...prev,
-                  debts: prev.debts.filter((d) => d.id !== id),
-                }));
-                notify('بدهی حذف شد');
+                setState((prev) => {
+                  const target = prev.debts.find((d) => d.id === id);
+                  if (!target) return prev;
+                  const trashItem: TrashItem = {
+                    id: makeId('trash'),
+                    kind: 'debt',
+                    label: `بدهی به ${target.supplierName}`,
+                    summary: target.description || 'حساب بدهی',
+                    amount: target.amount,
+                    deletedAt: new Date().toISOString(),
+                    payload: target,
+                  };
+                  return {
+                    ...prev,
+                    debts: prev.debts.filter((d) => d.id !== id),
+                    trash: [trashItem, ...prev.trash],
+                  };
+                });
+                notify('بدهی به سطل زباله منتقل شد');
               }}
             />
           )}
@@ -700,11 +921,25 @@ export default function App() {
               onCollect={handleCollectReceivable}
               onAddReceivable={handleAddReceivable}
               onDeleteReceivable={(id) => {
-                setState((prev) => ({
-                  ...prev,
-                  receivables: prev.receivables.filter((r) => r.id !== id),
-                }));
-                notify('طلب حذف شد');
+                setState((prev) => {
+                  const target = prev.receivables.find((r) => r.id === id);
+                  if (!target) return prev;
+                  const trashItem: TrashItem = {
+                    id: makeId('trash'),
+                    kind: 'receivable',
+                    label: `طلب از ${target.customerName}`,
+                    summary: target.description || 'حساب طلب',
+                    amount: target.amount,
+                    deletedAt: new Date().toISOString(),
+                    payload: target,
+                  };
+                  return {
+                    ...prev,
+                    receivables: prev.receivables.filter((r) => r.id !== id),
+                    trash: [trashItem, ...prev.trash],
+                  };
+                });
+                notify('طلب به سطل زباله منتقل شد');
               }}
             />
           )}
@@ -712,12 +947,27 @@ export default function App() {
             <InventoryPage
               state={state}
               onSaveTire={handleSaveTire}
+              onOpenPhotos={openPhotos}
               onDeleteTire={(id) => {
-                setState((prev) => ({
-                  ...prev,
-                  inventory: prev.inventory.filter((i) => i.id !== id),
-                }));
-                notify('لاستیک از انبار حذف شد');
+                setState((prev) => {
+                  const target = prev.inventory.find((i) => i.id === id);
+                  if (!target) return prev;
+                  const trashItem: TrashItem = {
+                    id: makeId('trash'),
+                    kind: 'inventory',
+                    label: `${target.brand} ${target.size}`,
+                    summary: `موجودی انبار: ${target.pairs} جفت`,
+                    amount: target.pairs * target.purchasePrice,
+                    deletedAt: new Date().toISOString(),
+                    payload: target,
+                  };
+                  return {
+                    ...prev,
+                    inventory: prev.inventory.filter((i) => i.id !== id),
+                    trash: [trashItem, ...prev.trash],
+                  };
+                });
+                notify('لاستیک به سطل زباله منتقل شد');
               }}
             />
           )}
@@ -736,24 +986,72 @@ export default function App() {
                 notify('تراکنش ویرایش شد');
               }}
               onDeleteTx={(id: string) => {
-                setState((prev) => ({
-                  ...prev,
-                  transactions: prev.transactions.filter((t) => t.id !== id),
-                }));
-                notify('تراکنش حذف شد');
+                setState((prev) => {
+                  const target = prev.transactions.find((t) => t.id === id);
+                  if (!target) return prev;
+                  const trashItem: TrashItem = {
+                    id: makeId('trash'),
+                    kind: 'transaction',
+                    label: target.description,
+                    summary: `${target.type === 'income' ? 'دریافتی' : 'پرداختی'} · ${target.category}`,
+                    amount: target.amount,
+                    deletedAt: new Date().toISOString(),
+                    payload: target,
+                  };
+                  return {
+                    ...prev,
+                    transactions: prev.transactions.filter((t) => t.id !== id),
+                    trash: [trashItem, ...prev.trash],
+                  };
+                });
+                notify('تراکنش به سطل زباله منتقل شد');
               }}
               onClearAllTx={() => {
-                setState((prev) => ({ ...prev, transactions: [] }));
-                notify('همه تراکنش‌ها حذف شدند');
+                setState((prev) => {
+                  const now = new Date().toISOString();
+                  const trashItems: TrashItem[] = prev.transactions.map((target) => ({
+                    id: makeId('trash'),
+                    kind: 'transaction',
+                    label: target.description,
+                    summary: `${target.type === 'income' ? 'دریافتی' : 'پرداختی'} · ${target.category}`,
+                    amount: target.amount,
+                    deletedAt: now,
+                    payload: target,
+                  }));
+                  return {
+                    ...prev,
+                    transactions: [],
+                    trash: [...trashItems, ...prev.trash],
+                  };
+                });
+                notify('همه تراکنش‌ها به سطل زباله منتقل شدند');
               }}
             />
           )}
           {page === 'reports' && <ReportsPage state={state} onNotify={notify} />}
           {page === 'settings' && (
             <SettingsPage
+              state={state}
               settings={state.settings}
               onSave={handleSaveSettings}
               onLivePreview={handleLivePreviewSettings}
+              onNotify={notify}
+            />
+          )}
+          {page === 'trash' && (
+            <TrashPage
+              state={state}
+              onRestoreItem={handleRestoreTrash}
+              onPermanentDelete={handlePermanentDeleteTrash}
+              onEmptyTrash={handleEmptyTrash}
+            />
+          )}
+          {page === 'photos' && (
+            <PhotosPage
+              state={state}
+              initialPhotoId={initialPhotoId}
+              onClearInitialPhoto={() => setInitialPhotoId(null)}
+              onSavePhotoMeta={handleSavePhotoMeta}
             />
           )}
           {page === 'backup' && (

@@ -94,7 +94,19 @@ export function BackupPage({
         onRestoreState({
           ...state,
           ...candidate,
-          settings: { ...state.settings, ...(candidate.settings || {}) },
+          trash: Array.isArray(candidate.trash) ? candidate.trash : [],
+          photoMeta:
+            candidate.photoMeta && typeof candidate.photoMeta === 'object'
+              ? candidate.photoMeta
+              : {},
+          settings: {
+            ...state.settings,
+            ...(candidate.settings || {}),
+            print: {
+              ...state.settings.print,
+              ...(candidate.settings?.print || {}),
+            },
+          },
           profile: { ...state.profile, ...(candidate.profile || {}) },
         });
         setLastStatus('اطلاعات با موفقیت از فایل پشتیبان بازیابی شد');

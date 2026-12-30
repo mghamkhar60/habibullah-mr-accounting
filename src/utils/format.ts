@@ -53,36 +53,163 @@ export function shiftDateISO(iso: string, deltaDays: number): string {
   return `${y}-${m}-${d}`;
 }
 
-function toLatinDigits(str: string): string {
-  return str
-    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
-    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-    .replace(/[\u200E\u200F\u061C]/g, '');
+export const JALALI_MONTH_NAMES = [
+  'حمل',
+  'ثور',
+  'جوزا',
+  'سرطان',
+  'اسد',
+  'سنبله',
+  'میزان',
+  'عقرب',
+  'قوس',
+  'جدی',
+  'دلو',
+  'حوت',
+];
+
+function div(a: number, b: number): number {
+  return Math.trunc(a / b);
+}
+
+// Accurate Gregorian -> Jalali conversion (Kazimierz M. Borkowski / standard jalaali algorithm)
+export function gregorianToJalali(gy: number, gm: number, gd: number): [number, number, number] {
+  const g_d_m = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+  let gy2 = gm > 2 ? gy + 1 : gy;
+  let days =
+    355666 +
+    365 * gy +
+    div(gy2 + 3, 4) -
+    div(gy2 + 99, 100) +
+    div(gy2 + 399, 400) +
+    gd +
+    g_d_m[gm - 1];
+  let jy = -1595 + 33 * div(days, 12053);
+  days %= 12053;
+  jy += 4 * div(days, 1461);
+  days %= 1461;
+  if (days > 365) {
+    jy += div(days - 1, 365);
+    days = (days - 1) % 365;
+  }
+  let jm: number;
+  let jd: number;
+  if (days < 186) {
+    jm = 1 + div(days, 31);
+    jd = 1 + (days % 31);
+  } else {
+    jm = 7 + div(days - 186, 30);
+    jd = 1 + ((days - 186) % 30);
+  }
+  return [jy, jm, jd];
+}
+
+// Accurate Jalali -> Gregorian conversion
+export function jalaliToGregorian(jy: number, jm: number, jd: number): [number, number, number] {
+  let jy2 = jy + 1595;
+  let days =
+    -355668 +
+    365 * jy2 +
+    div(jy2, 33) * 8 +
+    div((jy2 % 33) + 3, 4) +
+    jd +
+    (jm < 7 ? (jm - 1) * 31 : (jm - 7) * 30 + 186);
+  let gy = 400 * div(days, 146097);
+  days %= 146097;
+  if (days > 36524) {
+    gy += 100 * div(--days, 36524);
+    days %= 36524;
+    if (days >= 365) days++;
+  }
+  gy += 4 * div(days, 1461);
+  days %= 1461;
+  if (days > 365) {
+    gy += div(days - 1, 365);
+    days = (days - 1) % 365;
+  }
+  let gd = days + 1;
+  const sal_a = [
+    0,
+    31,
+    (gy % 4 === 0 && gy % 100 !== 0) || gy % 400 === 0 ? 29 : 28,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    31,
+    30,
+    31,
+  ];
+  let gm = 0;
+  for (gm = 0; gm < 13 && gd > sal_a[gm]; gm++) {
+    gd -= sal_a[gm];
+  }
+  return [gy, gm, gd];
+}
+
+export function isJalaliLeapYear(jy: number): boolean {
+  const [gy1, gm1, gd1] = jalaliToGregorian(jy, 12, 29);
+  const [gy2, gm2, gd2] = jalaliToGregorian(jy + 1, 1, 1);
+  const d1 = new Date(gy1, gm1 - 1, gd1, 12, 0, 0);
+  const d2 = new Date(gy2, gm2 - 1, gd2, 12, 0, 0);
+  return Math.round((d2.getTime() - d1.getTime()) / 86400000) === 2;
+}
+
+export function getJalaliMonthLength(jy: number, jm: number): number {
+  if (jm <= 6) return 31;
+  if (jm <= 11) return 30;
+  return isJalaliLeapYear(jy) ? 30 : 29;
+}
+
+export function isoToJalali(iso: string): [number, number, number] {
+  const parts = iso.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) {
+    const now = new Date();
+    return gregorianToJalali(now.getFullYear(), now.getMonth() + 1, now.getDate());
+  }
+  return gregorianToJalali(parts[0], parts[1], parts[2]);
+}
+
+export function jalaliToIso(jy: number, jm: number, jd: number): string {
+  const [gy, gm, gd] = jalaliToGregorian(jy, jm, jd);
+  return `${gy}-${String(gm).padStart(2, '0')}-${String(gd).padStart(2, '0')}`;
 }
 
 export function formatDate(iso: string, dateSystem: DateSystem): string {
   if (!iso) return '';
   const parts = iso.split('-').map(Number);
   if (parts.length !== 3 || parts.some(Number.isNaN)) return iso;
-  const dt = new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0);
 
   if (dateSystem === 'miladi') {
-    const y = dt.getFullYear();
-    const m = String(dt.getMonth() + 1).padStart(2, '0');
-    const d = String(dt.getDate()).padStart(2, '0');
+    const y = parts[0];
+    const m = String(parts[1]).padStart(2, '0');
+    const d = String(parts[2]).padStart(2, '0');
     return `${y}/${m}/${d}`;
   }
 
-  try {
-    const formatted = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(dt);
-    return toLatinDigits(formatted);
-  } catch {
-    return iso.replace(/-/g, '/');
+  const [jy, jm, jd] = gregorianToJalali(parts[0], parts[1], parts[2]);
+  return `${jy}/${String(jm).padStart(2, '0')}/${String(jd).padStart(2, '0')}`;
+}
+
+export function formatDateWithMonthName(iso: string, dateSystem: DateSystem): string {
+  if (!iso) return '';
+  const parts = iso.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return iso;
+  if (dateSystem === 'miladi') {
+    return formatDate(iso, 'miladi');
   }
+  const [jy, jm, jd] = gregorianToJalali(parts[0], parts[1], parts[2]);
+  return `${jd} ${JALALI_MONTH_NAMES[jm - 1]} ${jy}`;
+}
+
+export function getJalaliWeekdayIndex(jy: number, jm: number, jd: number): number {
+  const [gy, gm, gd] = jalaliToGregorian(jy, jm, jd);
+  const dt = new Date(gy, gm - 1, gd, 12, 0, 0);
+  // Saturday = 0, Sunday = 1, ..., Friday = 6
+  return (dt.getDay() + 1) % 7;
 }
 
 export function getPersianWeekDays(): { iso: string; label: string }[] {
@@ -104,10 +231,22 @@ export function getPersianWeekDays(): { iso: string; label: string }[] {
 
 export function getWeekRangeLabel(dateSystem: DateSystem): string {
   const days = getPersianWeekDays();
+  if (dateSystem === 'shamsi') {
+    const [sy, sm, sd] = isoToJalali(days[0].iso);
+    const [ey, em, ed] = isoToJalali(days[6].iso);
+    if (sy === ey && sm === em) {
+      return `${sd} - ${ed} ${JALALI_MONTH_NAMES[em - 1]} ${ey}`;
+    }
+    return `${sd} ${JALALI_MONTH_NAMES[sm - 1]} - ${ed} ${JALALI_MONTH_NAMES[em - 1]} ${ey}`;
+  }
   return `${formatDate(days[0].iso, dateSystem)} - ${formatDate(days[6].iso, dateSystem)}`;
 }
 
-export function isInPeriod(iso: string, period: 'week' | 'month' | 'year' | 'all'): boolean {
+export function isInPeriod(
+  iso: string,
+  period: 'week' | 'month' | 'year' | 'all',
+  dateSystem: DateSystem = 'shamsi'
+): boolean {
   if (period === 'all') return true;
   if (!iso) return false;
   const today = getTodayISO();
@@ -115,11 +254,14 @@ export function isInPeriod(iso: string, period: 'week' | 'month' | 'year' | 'all
     const days = getPersianWeekDays();
     return iso >= days[0].iso && iso <= days[6].iso;
   }
-  if (period === 'month') {
-    return iso.slice(0, 7) === today.slice(0, 7);
-  }
-  if (period === 'year') {
-    return iso.slice(0, 4) === today.slice(0, 4);
+  if (dateSystem === 'shamsi') {
+    const [ty, tm] = isoToJalali(today);
+    const [iy, im] = isoToJalali(iso);
+    if (period === 'month') return ty === iy && tm === im;
+    if (period === 'year') return ty === iy;
+  } else {
+    if (period === 'month') return iso.slice(0, 7) === today.slice(0, 7);
+    if (period === 'year') return iso.slice(0, 4) === today.slice(0, 4);
   }
   return true;
 }
@@ -203,6 +345,40 @@ export function exportExcel(state: AppState): void {
     )
     .join('');
 
+  const saleRows = state.sales
+    .map(
+      (s) => `
+      <tr>
+        <td>${escapeHtml(formatDate(s.date, state.settings.dateSystem))}</td>
+        <td>${escapeHtml(s.customerName)}</td>
+        <td>${escapeHtml(s.customerPhone || '-')}</td>
+        <td>${escapeHtml(s.plateNumber || '-')}</td>
+        <td>${escapeHtml(`${s.brand} ${s.size}`)}</td>
+        <td>${escapeHtml(s.pairs)}</td>
+        <td>${formatNumber(s.total)}</td>
+        <td>${formatNumber(s.paid)}</td>
+        <td>${formatNumber(s.remaining)}</td>
+        <td style="color:#059669">${formatNumber(s.profit)}</td>
+      </tr>`
+    )
+    .join('');
+
+  const purchaseRows = state.purchases
+    .map(
+      (p) => `
+      <tr>
+        <td>${escapeHtml(formatDate(p.date, state.settings.dateSystem))}</td>
+        <td>${escapeHtml(p.supplierName)}</td>
+        <td>${escapeHtml(`${p.brand} ${p.size}`)}</td>
+        <td>${escapeHtml(p.pairs)}</td>
+        <td>${formatNumber(p.pricePerPair)}</td>
+        <td>${formatNumber(p.total)}</td>
+        <td>${formatNumber(p.paid)}</td>
+        <td style="color:#dc2626">${formatNumber(p.remaining)}</td>
+      </tr>`
+    )
+    .join('');
+
   const invRows = state.inventory
     .map(
       (i) => `
@@ -231,6 +407,16 @@ export function exportExcel(state: AppState): void {
     <body>
       <h2>${escapeHtml(state.settings.appName)} — گزارش کامل مالی</h2>
       <p>کل دریافتی: ${formatNumber(totalIn)} ${escapeHtml(currency)} | کل پرداختی: ${formatNumber(totalOut)} ${escapeHtml(currency)} | مانده: ${formatNumber(totalIn - totalOut)} ${escapeHtml(currency)}</p>
+      <h3>لیست فروش‌ها</h3>
+      <table>
+        <thead><tr><th>تاریخ</th><th>مشتری</th><th>شماره</th><th>پلاک</th><th>لاستیک</th><th>تعداد جفت</th><th>جمع کل</th><th>پرداختی</th><th>مانده</th><th>سود</th></tr></thead>
+        <tbody>${saleRows}</tbody>
+      </table>
+      <h3>لیست خریدها</h3>
+      <table>
+        <thead><tr><th>تاریخ</th><th>فروشنده</th><th>لاستیک</th><th>تعداد جفت</th><th>قیمت جفت</th><th>جمع کل</th><th>پرداختی</th><th>مانده</th></tr></thead>
+        <tbody>${purchaseRows}</tbody>
+      </table>
       <h3>تراکنش‌ها</h3>
       <table>
         <thead><tr><th>تاریخ</th><th>نوع</th><th>دسته</th><th>شرح</th><th>طرف حساب</th><th>مبلغ (${escapeHtml(currency)})</th></tr></thead>

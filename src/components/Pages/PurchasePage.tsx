@@ -1,15 +1,35 @@
 import { FormEvent, useMemo, useState } from 'react';
-import { Check, Plus } from 'lucide-react';
+import {
+  ArrowRight,
+  Check,
+  FileDown,
+  Plus,
+  Search,
+  Store,
+  Trash2,
+} from 'lucide-react';
 import { AppState } from '../../types';
 import { TIRE_BRANDS, TIRE_SIZES } from '../../data/seed';
 import {
+  findCatalogPhotoBySrc,
+  findTirePhoto,
+  getDisplayPhotoSrc,
+  TIRE_PHOTO_GALLERY,
+} from '../../data/tireCatalog';
+import {
+  formatDate,
   formatMoney,
+  formatNumber,
   getCurrencyLabel,
   getTodayISO,
   parseNumericInput,
 } from '../../utils/format';
+import { printPurchasesPDF } from '../../utils/printReport';
 import { APP_IMAGES } from '../../assets';
 import { ImageWithFallback } from '../ImageWithFallback';
+import { ShamsiDateInput } from '../ShamsiDateInput';
+import { getSupplierSuggestions, PartyAutocomplete } from '../PartyAutocomplete';
+import { Modal } from '../Modal';
 
 export interface PurchasePayload {
   supplierName: string;
@@ -20,26 +40,30 @@ export interface PurchasePayload {
   pairs: number;
   paid: number;
   date: string;
+  image?: string;
 }
 
 interface PurchasePageProps {
   state: AppState;
   onSubmit: (payload: PurchasePayload) => void;
+  onDeletePurchase: (id: string) => void;
+  onOpenPhotos: (photoId?: string) => void;
 }
 
-export function PurchasePage({ state, onSubmit }: PurchasePageProps) {
-  const { currency } = state.settings;
+export function PurchasePage({
+  state,
+  onSubmit,
+  onDeletePurchase,
+  onOpenPhotos,
+}: PurchasePageProps) {
+  const { currency, dateSystem } = state.settings;
+  const [mode, setMode] = useState<'list' | 'form'>('list');
+  const [search, setSearch] = useState('');
+  const [deleteId, setDeleteId] = useState<string | null>(null);
 
-  const existingSuppliers = useMemo(() => {
-    const names = new Set<string>(['شرکت احمدی', 'شرکت نورزایی', 'فروشگاه برادران']);
-    state.debts.forEach((d) => names.add(d.supplierName));
-    state.purchases.forEach((p) => names.add(p.supplierName));
-    return Array.from(names);
-  }, [state.debts, state.purchases]);
+  const supplierSuggestions = useMemo(() => getSupplierSuggestions(state), [state]);
 
-  const [supplierName, setSupplierName] = useState(existingSuppliers[0] || 'شرکت احمدی');
-  const [customSupplier, setCustomSupplier] = useState('');
-  const [isNewSupplier, setIsNewSupplier] = useState(false);
+  const [supplierName, setSupplierName] = useState('');
   const [supplierPhone, setSupplierPhone] = useState('');
   const [brand, setBrand] = useState('Sicuro');
   const [customBrand, setCustomBrand] = useState('');
@@ -49,24 +73,61 @@ export function PurchasePage({ state, onSubmit }: PurchasePageProps) {
   const [isNewSize, setIsNewSize] = useState(false);
   const [priceStr, setPriceStr] = useState('4500');
   const [pairsStr, setPairsStr] = useState('10');
-  const [paidStr, setPaidStr] = useState('30000');
+  const [paidStr, setPaidStr] = useState('');
   const [date, setDate] = useState(getTodayISO());
+  const [selectedImage, setSelectedImage] = useState('');
   const [error, setError] = useState('');
+
+  const filteredPurchases = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return [...state.purchases]
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .filter(
+        (p) =>
+          !q ||
+          p.supplierName.toLowerCase().includes(q) ||
+          p.brand.toLowerCase().includes(q) ||
+          p.size.toLowerCase().includes(q)
+      );
+  }, [state.purchases, search]);
+
+  const stats = useMemo(() => {
+    const totalAmount = state.purchases.reduce((s, p) => s + p.total, 0);
+    const totalPaid = state.purchases.reduce((s, p) => s + p.paid, 0);
+    const totalRemaining = state.purchases.reduce((s, p) => s + p.remaining, 0);
+    return {
+      count: state.purchases.length,
+      totalAmount,
+      totalPaid,
+      totalRemaining,
+    };
+  }, [state.purchases]);
 
   const pricePerPair = parseNumericInput(priceStr);
   const pairs = Math.floor(parseNumericInput(pairsStr));
   const total = pricePerPair * pairs;
-  const paid = Math.min(parseNumericInput(paidStr), total);
+  const paidInput = parseNumericInput(paidStr);
+  const paid = Math.min(paidInput, total);
   const remaining = Math.max(0, total - paid);
+
+  const openNewForm = () => {
+    setSupplierName('');
+    setSupplierPhone('');
+    setDate(getTodayISO());
+    setPaidStr('');
+    setSelectedImage('');
+    setError('');
+    setMode('form');
+  };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const finalSupplier = (isNewSupplier ? customSupplier : supplierName).trim();
+    const finalSupplier = supplierName.trim();
     const finalBrand = (isNewBrand ? customBrand : brand).trim();
     const finalSize = (isNewSize ? customSize : size).trim();
 
     if (!finalSupplier) {
-      setError('لطفاً نام فروشنده را وارد یا انتخاب کنید.');
+      setError('لطفاً نام فروشنده را وارد یا از پیشنهادها انتخاب کنید.');
       return;
     }
     if (!finalBrand || !finalSize) {
@@ -86,100 +147,350 @@ export function PurchasePage({ state, onSubmit }: PurchasePageProps) {
       size: finalSize,
       pricePerPair,
       pairs,
-      paid: parseNumericInput(paidStr) > total ? total : parseNumericInput(paidStr),
+      paid: paidInput > total ? total : paidInput,
       date,
+      image: selectedImage || findTirePhoto(finalBrand, finalSize, state.photoMeta),
     });
+    setMode('list');
   };
+
+  if (mode === 'list') {
+    const deleteTarget = state.purchases.find((p) => p.id === deleteId) || null;
+    return (
+      <div className="max-w-4xl mx-auto space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-extrabold text-white">لیست خریدهای لاستیک</h2>
+            <p className="text-xs text-[var(--text-on-dark-muted)]">
+              مشاهده تاریخچه خریدها، مبالغ پرداختی و ثبت خرید جدید
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => printPurchasesPDF(state, filteredPurchases)}
+              className="btn-danger h-11 px-3.5 rounded-xl text-sm font-bold flex items-center gap-1.5 shadow-lg whitespace-nowrap cursor-pointer"
+            >
+              <FileDown className="w-4 h-4" />
+              خروجی PDF
+            </button>
+            <button
+              type="button"
+              onClick={openNewForm}
+              className="btn-success h-11 px-5 rounded-xl text-sm font-bold flex items-center gap-2 shadow-lg whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-5 h-5" />
+              ثبت خرید جدید
+            </button>
+          </div>
+        </div>
+
+        {/* Summary KPIs */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="glass-panel rounded-2xl p-4">
+            <p className="text-xs text-[var(--text-muted)] font-semibold">تعداد خریدها</p>
+            <p className="text-lg font-extrabold text-[var(--text-primary)] tabular-nums mt-1">
+              {formatNumber(stats.count)} فاکتور
+            </p>
+          </div>
+          <div className="glass-panel rounded-2xl p-4">
+            <p className="text-xs text-[var(--text-muted)] font-semibold">جمع کل خرید</p>
+            <p className="text-base sm:text-lg font-extrabold text-[var(--text-primary)] tabular-nums mt-1 truncate">
+              {formatMoney(stats.totalAmount, currency)}
+            </p>
+          </div>
+          <div className="glass-panel rounded-2xl p-4">
+            <p className="text-xs text-[var(--text-muted)] font-semibold">پرداخت‌شده</p>
+            <p className="text-base sm:text-lg font-extrabold text-emerald-700 tabular-nums mt-1 truncate">
+              {formatMoney(stats.totalPaid, currency)}
+            </p>
+          </div>
+          <div className="glass-panel rounded-2xl p-4">
+            <p className="text-xs text-[var(--text-muted)] font-semibold">مانده به فروشنده</p>
+            <p className="text-base sm:text-lg font-extrabold text-rose-700 tabular-nums mt-1 truncate">
+              {formatMoney(stats.totalRemaining, currency)}
+            </p>
+          </div>
+        </div>
+
+        {/* Search */}
+        <div className="relative">
+          <Search className="w-4 h-4 text-[var(--text-muted)] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="جستجو بر اساس نام فروشنده، برند یا سایز..."
+            className="input-field w-full h-11 pr-10 pl-4 rounded-2xl text-sm"
+          />
+        </div>
+
+        {/* Purchase Records */}
+        {filteredPurchases.length === 0 ? (
+          <div className="glass-panel rounded-2xl p-10 text-center space-y-3">
+            <Store className="w-10 h-10 text-[var(--text-muted)] mx-auto opacity-60" />
+            <p className="text-sm font-bold text-[var(--text-primary)]">
+              {search.trim() ? 'هیچ خریدی با این جستجو یافت نشد.' : 'هنوز خریدی ثبت نشده است.'}
+            </p>
+            <button
+              type="button"
+              onClick={openNewForm}
+              className="btn-primary h-10 px-5 rounded-xl text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              ثبت اولین خرید
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {filteredPurchases.map((p) => (
+              <div
+                key={p.id}
+                className="glass-panel rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              >
+                <div className="flex items-start gap-3.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const img =
+                        findTirePhoto(p.brand, p.size, state.photoMeta) || APP_IMAGES.tireStudio;
+                      onOpenPhotos(findCatalogPhotoBySrc(img)?.id);
+                    }}
+                    className="w-12 h-12 rounded-xl overflow-hidden bg-[#062b35] border border-black/15 hover:ring-2 hover:ring-cyan-400 transition-all shrink-0 cursor-pointer"
+                    title="مشاهده همه عکس‌های لاستیک‌ها"
+                  >
+                    <ImageWithFallback
+                      src={findTirePhoto(p.brand, p.size, state.photoMeta) || APP_IMAGES.tireStudio}
+                      alt={`${p.brand} ${p.size}`}
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                  <div className="min-w-0 space-y-0.5">
+                    <h3 className="text-base font-extrabold text-[var(--text-primary)] truncate">
+                      {p.supplierName}
+                    </h3>
+                    <p className="text-xs font-semibold text-[var(--text-secondary)]">
+                      {p.brand} <span dir="ltr">{p.size}</span> · {formatNumber(p.pairs)} جفت ×{' '}
+                      <span className="tabular-nums">{formatMoney(p.pricePerPair, currency)}</span>
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)] tabular-nums">
+                      تاریخ: {formatDate(p.date, dateSystem)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-black/8">
+                  <div className="text-right sm:text-left">
+                    <p className="text-sm sm:text-base font-extrabold text-[var(--text-primary)] tabular-nums">
+                      {formatMoney(p.total, currency)}
+                    </p>
+                    <p className="text-[11px] font-bold tabular-nums">
+                      <span className="text-emerald-700">
+                        پرداخت: {formatMoney(p.paid, currency)}
+                      </span>
+                      {p.remaining > 0 && (
+                        <>
+                          {' · '}
+                          <span className="text-rose-700">
+                            مانده: {formatMoney(p.remaining, currency)}
+                          </span>
+                        </>
+                      )}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteId(p.id)}
+                    className="w-9 h-9 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 flex items-center justify-center cursor-pointer"
+                    aria-label="حذف خرید"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <Modal
+          open={Boolean(deleteTarget)}
+          title="تایید حذف خرید"
+          onClose={() => setDeleteId(null)}
+          maxWidth="max-w-sm"
+        >
+          {deleteTarget && (
+            <div className="space-y-4 text-sm">
+              <p className="text-[var(--text-primary)]">
+                آیا می‌خواهید سابقه خرید از <strong>{deleteTarget.supplierName}</strong> به سطل زباله منتقل شود؟
+                (موجودی فعلی انبار تغییر نمی‌کند.)
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setDeleteId(null)}
+                  className="h-11 rounded-xl bg-black/8 hover:bg-black/14 font-bold text-[var(--text-primary)] cursor-pointer"
+                >
+                  انصراف
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDeletePurchase(deleteTarget.id);
+                    setDeleteId(null);
+                  }}
+                  className="btn-danger h-11 rounded-xl font-bold cursor-pointer"
+                >
+                  حذف
+                </button>
+              </div>
+            </div>
+          )}
+        </Modal>
+      </div>
+    );
+  }
 
   return (
     <form onSubmit={handleSubmit} className="glass-panel rounded-2xl p-5 sm:p-6 max-w-4xl mx-auto">
-      <div className="flex items-center justify-between gap-4 pb-4 mb-5 border-b border-black/10">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-black/10">
         <div>
           <h2 className="text-lg sm:text-xl font-extrabold text-[var(--text-primary)]">
-            خرید لاستیک
+            ثبت خرید جدید
           </h2>
           <p className="text-xs text-[var(--text-muted)] mt-0.5">
             با ثبت خرید، موجودی انبار افزایش یافته و مانده حساب به بدهی‌ها اضافه می‌شود.
           </p>
         </div>
+        <button
+          type="button"
+          onClick={() => setMode('list')}
+          className="h-10 px-4 rounded-xl bg-black/8 hover:bg-black/14 text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5 cursor-pointer"
+        >
+          <ArrowRight className="w-4 h-4" />
+          بازگشت به لیست خریدها
+        </button>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
         {/* Tire Preview Column */}
         <div className="md:col-span-4 flex flex-col items-center gap-3">
-          <div className="w-full aspect-square rounded-2xl overflow-hidden bg-[#eaf7f9] border border-black/10 shadow-sm">
+          <button
+            type="button"
+            onClick={() => {
+              const img =
+                selectedImage ||
+                findTirePhoto(
+                  isNewBrand ? customBrand : brand,
+                  isNewSize ? customSize : size,
+                  state.photoMeta
+                ) ||
+                APP_IMAGES.tireStudio;
+              onOpenPhotos(findCatalogPhotoBySrc(img)?.id);
+            }}
+            className="w-full aspect-square rounded-2xl overflow-hidden bg-[#062b35] border border-black/10 shadow-sm hover:ring-2 hover:ring-cyan-400 transition-all cursor-pointer"
+            title="کلیک برای دیدن همه عکس‌های لاستیک‌ها"
+          >
             <ImageWithFallback
-              src={APP_IMAGES.tireStudio}
+              src={
+                selectedImage ||
+                findTirePhoto(
+                  isNewBrand ? customBrand : brand,
+                  isNewSize ? customSize : size,
+                  state.photoMeta
+                ) ||
+                APP_IMAGES.tireStudio
+              }
               alt="پیش‌نمایش لاستیک"
               className="w-full h-full object-cover"
             />
-          </div>
+          </button>
           <div className="w-full glass-soft rounded-xl p-3 text-center">
             <p className="text-xs text-[var(--text-muted)]">انتخاب فعلی</p>
             <p className="text-sm font-bold text-[var(--text-primary)] mt-0.5">
-              {(isNewBrand ? customBrand : brand) || '---'} · {(isNewSize ? customSize : size) || '---'}
+              {(isNewBrand ? customBrand : brand) || '---'} ·{' '}
+              {(isNewSize ? customSize : size) || '---'}
             </p>
+          </div>
+          <div className="w-full space-y-1.5">
+            <div className="flex items-center justify-between">
+              <p className="text-[11px] font-bold text-[var(--text-secondary)]">
+                انتخاب سریع عکس لاستیک:
+              </p>
+              <button
+                type="button"
+                onClick={() => onOpenPhotos()}
+                className="text-[11px] font-bold text-[var(--accent)] hover:underline cursor-pointer"
+              >
+                دیدن همه ({TIRE_PHOTO_GALLERY.length})
+              </button>
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {TIRE_PHOTO_GALLERY.slice(0, 8).map((photo) => {
+                const displaySrc = getDisplayPhotoSrc(photo, true);
+                const active = selectedImage === displaySrc;
+                return (
+                  <button
+                    key={photo.id}
+                    type="button"
+                    onClick={() => setSelectedImage(displaySrc)}
+                    className={`aspect-square rounded-lg overflow-hidden border-2 transition-all cursor-pointer ${
+                      active
+                        ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/40'
+                        : 'border-transparent hover:border-black/25'
+                    }`}
+                    title={photo.label}
+                  >
+                    <ImageWithFallback
+                      src={displaySrc}
+                      alt={photo.label}
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
         {/* Form Fields Column */}
         <div className="md:col-span-8 space-y-4">
-          {/* Supplier */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
-            <label className="text-sm font-semibold text-[var(--text-primary)]">نام فروشنده</label>
-            <div className="sm:col-span-2 flex gap-2">
-              {!isNewSupplier ? (
-                <select
-                  value={supplierName}
-                  onChange={(e) => setSupplierName(e.target.value)}
-                  className="input-field flex-1 h-11 px-3 rounded-xl text-sm font-medium"
-                >
-                  {existingSuppliers.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <input
-                  type="text"
-                  value={customSupplier}
-                  onChange={(e) => setCustomSupplier(e.target.value)}
-                  placeholder="نام شرکت یا فروشنده جدید..."
-                  className="input-field flex-1 h-11 px-3 rounded-xl text-sm"
-                />
-              )}
-              <button
-                type="button"
-                onClick={() => setIsNewSupplier((v) => !v)}
-                className="min-w-[44px] h-11 px-3 rounded-xl bg-black/8 hover:bg-black/14 text-xs font-bold text-[var(--text-primary)] flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                title="افزودن فروشنده جدید"
-              >
-                <Plus className="w-4 h-4" />
-                {isNewSupplier ? 'لیست' : 'جدید'}
-              </button>
+          {/* Supplier with Autocomplete */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1.5">
+                نام فروشنده / شرکت
+              </label>
+              <PartyAutocomplete
+                value={supplierName}
+                onChange={setSupplierName}
+                suggestions={supplierSuggestions}
+                onSelectSuggestion={(item) => {
+                  if (item.phone) setSupplierPhone(item.phone);
+                }}
+                placeholder="مثال: شرکت احمدی"
+                required
+              />
             </div>
-          </div>
-
-          {isNewSupplier && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
-              <label className="text-sm font-semibold text-[var(--text-primary)]">
+            <div>
+              <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1.5">
                 شماره تماس فروشنده
               </label>
               <input
                 type="tel"
                 value={supplierPhone}
                 onChange={(e) => setSupplierPhone(e.target.value)}
-                placeholder="مثال: 0700112233"
-                className="input-field sm:col-span-2 h-11 px-3 rounded-xl text-sm tabular-nums"
+                placeholder="0700112233"
+                className="input-field w-full h-11 px-3 rounded-xl text-sm tabular-nums"
                 dir="ltr"
               />
             </div>
-          )}
+          </div>
 
           {/* Brand */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center">
-            <label className="text-sm font-semibold text-[var(--text-primary)]">نام لاستیک (برند)</label>
+            <label className="text-sm font-semibold text-[var(--text-primary)]">
+              نام لاستیک (برند)
+            </label>
             <div className="sm:col-span-2 flex gap-2">
               {!isNewBrand ? (
                 <select
@@ -277,7 +588,7 @@ export function PurchasePage({ state, onSubmit }: PurchasePageProps) {
             </div>
           </div>
 
-          {/* Total Banner matching mockup */}
+          {/* Total Banner */}
           <div className="glass-soft rounded-2xl px-4 py-3.5 flex items-center justify-between">
             <span className="text-sm font-bold text-[var(--text-primary)]">جمع کل:</span>
             <span className="text-lg font-extrabold text-[var(--text-primary)] tabular-nums">
@@ -285,11 +596,13 @@ export function PurchasePage({ state, onSubmit }: PurchasePageProps) {
             </span>
           </div>
 
-          {/* Paid, Remaining & Date */}
+          {/* Paid, Remaining & Shamsi Date */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="text-sm font-semibold text-[var(--text-primary)]">پرداخت شده</label>
+                <label className="text-sm font-semibold text-[var(--text-primary)]">
+                  پرداخت شده
+                </label>
                 <button
                   type="button"
                   onClick={() => setPaidStr(String(total))}
@@ -303,22 +616,25 @@ export function PurchasePage({ state, onSubmit }: PurchasePageProps) {
                 inputMode="numeric"
                 value={paidStr}
                 onChange={(e) => setPaidStr(e.target.value)}
+                placeholder={String(total)}
                 className="input-field w-full h-11 px-3 rounded-xl text-sm font-bold tabular-nums"
               />
             </div>
             <div>
               <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1.5">
-                تاریخ
+                تاریخ خرید
               </label>
-              <input
-                type="date"
+              <ShamsiDateInput
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="input-field w-full h-11 px-3 rounded-xl text-sm tabular-nums"
+                onChange={setDate}
+                dateSystem={dateSystem}
+                label="انتخاب تاریخ خرید"
               />
             </div>
             <div className="glass-soft h-11 px-3 rounded-xl flex items-center justify-between">
-              <span className="text-xs font-semibold text-[var(--text-secondary)]">مانده حساب:</span>
+              <span className="text-xs font-semibold text-[var(--text-secondary)]">
+                مانده حساب:
+              </span>
               <span
                 className={`text-sm font-extrabold tabular-nums ${
                   remaining > 0 ? 'text-rose-700' : 'text-emerald-700'

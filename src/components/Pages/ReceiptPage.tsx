@@ -1,19 +1,31 @@
-import { CheckCircle2, FileDown, Printer, ArrowRight } from 'lucide-react';
+import { useState } from 'react';
+import {
+  ArrowRight,
+  Bluetooth,
+  CheckCircle2,
+  FileDown,
+  Printer,
+  Smartphone,
+} from 'lucide-react';
 import { AppState, PageId } from '../../types';
 import { formatDate, formatMoney } from '../../utils/format';
+import { printReceiptDocument } from '../../utils/printReport';
+import {
+  getConnectedPrinterName,
+  printReceiptBluetooth,
+} from '../../utils/bluetoothPrinter';
 
 interface ReceiptPageProps {
   state: AppState;
   onNavigate: (page: PageId) => void;
+  onNotify: (msg: string) => void;
 }
 
-export function ReceiptPage({ state, onNavigate }: ReceiptPageProps) {
+export function ReceiptPage({ state, onNavigate, onNotify }: ReceiptPageProps) {
   const receipt = state.lastReceipt;
-  const { currency, dateSystem, appName } = state.settings;
-
-  const handlePrint = () => {
-    window.print();
-  };
+  const { currency, dateSystem, appName, subtitle, print } = state.settings;
+  const [btBusy, setBtBusy] = useState(false);
+  const [btMsg, setBtMsg] = useState('');
 
   if (!receipt) {
     return (
@@ -47,6 +59,34 @@ export function ReceiptPage({ state, onNavigate }: ReceiptPageProps) {
       ? 'فروش با موفقیت ثبت شد'
       : 'دریافت با موفقیت ثبت شد';
 
+  const handlePrintA4 = () => {
+    printReceiptDocument(state, receipt, 'a4');
+  };
+
+  const handlePrint6cm = () => {
+    printReceiptDocument(state, receipt, 'thermal58');
+  };
+
+  const handleBluetoothPrint = async () => {
+    setBtBusy(true);
+    setBtMsg('');
+    try {
+      await printReceiptBluetooth(state, receipt);
+      setBtMsg('رسید با موفقیت به چاپگر بلوتوث ارسال شد.');
+      onNotify('چاپ بلوتوثی انجام شد');
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'برای چاپ مستقیم بلوتوث، ابتدا از بخش تنظیمات به چاپگر متصل شوید.';
+      setBtMsg(msg);
+    } finally {
+      setBtBusy(false);
+    }
+  };
+
+  const btName = getConnectedPrinterName();
+
   return (
     <div className="max-w-xl mx-auto space-y-4">
       <div className="print-only-sheet glass-panel rounded-2xl p-6 sm:p-8">
@@ -54,8 +94,10 @@ export function ReceiptPage({ state, onNavigate }: ReceiptPageProps) {
           <h2 className="text-xl font-extrabold text-[var(--text-primary)]">{title}</h2>
           <p className="text-xs text-[var(--text-muted)] mt-1">
             {appName}
-            <span className="mx-1.5">·</span>
-            شماره رسید: <span className="font-bold tabular-nums">{receipt.id}</span>
+            {subtitle ? ` · ${subtitle}` : ''}
+          </p>
+          <p className="text-xs text-[var(--text-muted)] mt-0.5 tabular-nums">
+            شماره رسید: <span className="font-bold">{receipt.id}</span>
           </p>
         </div>
 
@@ -96,6 +138,17 @@ export function ReceiptPage({ state, onNavigate }: ReceiptPageProps) {
             </div>
           )}
 
+          {typeof receipt.totalAmount === 'number' && (
+            <div className="flex items-center justify-between gap-4 py-2.5 px-4 rounded-xl bg-white/75 border border-black/8">
+              <span className="text-sm font-medium text-[var(--text-secondary)]">
+                مبلغ کل فاکتور
+              </span>
+              <span className="text-sm font-extrabold text-[var(--text-primary)] tabular-nums">
+                {formatMoney(receipt.totalAmount, currency)}
+              </span>
+            </div>
+          )}
+
           <div className="flex items-center justify-between gap-4 py-3.5 px-4 rounded-xl bg-emerald-50 border border-emerald-200">
             <span className="text-sm font-bold text-emerald-900">
               {receipt.kind === 'debt-payment' ? 'مبلغ پرداختی' : 'مبلغ دریافتی'}
@@ -130,32 +183,68 @@ export function ReceiptPage({ state, onNavigate }: ReceiptPageProps) {
         <div className="mt-7 flex flex-col items-center gap-2 text-center">
           <CheckCircle2 className="w-14 h-14 text-emerald-600" />
           <p className="text-base font-extrabold text-[var(--text-primary)]">{statusText}</p>
-          {state.profile.shopAddress && (
+          {print.showShopAddress && state.profile.shopAddress && (
             <p className="text-xs text-[var(--text-muted)] mt-1">{state.profile.shopAddress}</p>
           )}
         </div>
 
-        <div className="mt-6 grid grid-cols-2 gap-3 no-print">
+        {/* Print & PDF Action Buttons: 6cm Thermal / A4 PDF / Direct Bluetooth */}
+        <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-2.5 no-print">
           <button
             type="button"
-            onClick={handlePrint}
-            className="btn-danger h-12 rounded-xl text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
+            onClick={handlePrint6cm}
+            className="btn-primary h-12 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Smartphone className="w-4 h-4" />
+            چاپ ۶ سانتی (58mm)
+          </button>
+          <button
+            type="button"
+            onClick={handlePrintA4}
+            className="btn-danger h-12 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <FileDown className="w-4 h-4" />
-            ذخیره PDF
+            خروجی PDF (A4)
           </button>
           <button
             type="button"
-            onClick={handlePrint}
-            className="btn-primary h-12 rounded-xl text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
+            disabled={btBusy}
+            onClick={handleBluetoothPrint}
+            className="btn-success h-12 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
           >
-            <Printer className="w-4 h-4" />
-            چاپ رسید
+            <Bluetooth className="w-4 h-4" />
+            {btBusy ? 'در حال ارسال...' : btName ? 'چاپ بلوتوث' : 'ارسال به بلوتوث'}
           </button>
         </div>
+
+        {btMsg && (
+          <div className="mt-3 rounded-xl bg-sky-50 border border-sky-200 px-3 py-2 text-xs font-bold text-sky-900 flex items-center justify-between gap-2 no-print">
+            <span>{btMsg}</span>
+            {!btName && (
+              <button
+                type="button"
+                onClick={() => onNavigate('settings')}
+                className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline whitespace-nowrap cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                تنظیمات چاپ
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
-      <div className="flex justify-center no-print">
+      <div className="flex items-center justify-center gap-5 no-print">
+        {receipt.kind === 'sale' && (
+          <button
+            type="button"
+            onClick={() => onNavigate('sale')}
+            className="inline-flex items-center gap-2 text-sm font-semibold text-white/90 hover:text-white cursor-pointer"
+          >
+            <ArrowRight className="w-4 h-4" />
+            بازگشت به لیست فروش‌ها
+          </button>
+        )}
         <button
           type="button"
           onClick={() => onNavigate('dashboard')}

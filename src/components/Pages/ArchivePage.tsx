@@ -2,6 +2,7 @@ import { FormEvent, useMemo, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  FileDown,
   Pencil,
   Plus,
   Search,
@@ -15,8 +16,10 @@ import {
   getCurrencyLabel,
   parseNumericInput,
 } from '../../utils/format';
+import { printTransactionsPDF } from '../../utils/printReport';
 import { Modal } from '../Modal';
 import { GlassTabBar } from '../GlassMenuBar';
+import { ShamsiDateInput } from '../ShamsiDateInput';
 
 interface ArchivePageProps {
   state: AppState;
@@ -44,6 +47,7 @@ export function ArchivePage({
   const [editDesc, setEditDesc] = useState('');
   const [editCat, setEditCat] = useState('');
   const [editDate, setEditDate] = useState('');
+  const [editError, setEditError] = useState('');
   const [confirmClear, setConfirmClear] = useState(false);
 
   const filtered = useMemo(() => {
@@ -67,13 +71,22 @@ export function ArchivePage({
     setEditDesc(tx.description);
     setEditCat(tx.category);
     setEditDate(tx.date);
+    setEditError('');
   };
 
   const handleSave = (e: FormEvent) => {
     e.preventDefault();
     if (!editing) return;
     const amt = parseNumericInput(editAmountStr);
-    if (amt <= 0 || !editDesc.trim()) return;
+    if (amt <= 0) {
+      setEditError('مبلغ تراکنش باید بیشتر از صفر باشد.');
+      return;
+    }
+    if (!editDesc.trim()) {
+      setEditError('لطفاً توضیحات تراکنش را وارد کنید.');
+      return;
+    }
+    setEditError('');
     onUpdateTx({
       ...editing,
       type: editType,
@@ -94,14 +107,30 @@ export function ArchivePage({
             جستجو، فیلتر، ویرایش و مدیریت کامل تمامی دریافتی‌ها و پرداختی‌ها
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => onNavigate('new-transaction')}
-          className="btn-success h-11 px-4 rounded-xl text-sm font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          تراکنش جدید
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              printTransactionsPDF(
+                state,
+                filtered,
+                filter === 'income' ? 'فقط دریافتی‌ها' : filter === 'expense' ? 'فقط پرداختی‌ها' : 'همه تراکنش‌ها'
+              )
+            }
+            className="btn-danger h-11 px-3.5 rounded-xl text-sm font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+          >
+            <FileDown className="w-4 h-4" />
+            خروجی PDF
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('new-transaction')}
+            className="btn-success h-11 px-4 rounded-xl text-sm font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            تراکنش جدید
+          </button>
+        </div>
       </div>
 
       {/* Tabs + Search matching mockup */}
@@ -293,14 +322,19 @@ export function ArchivePage({
               <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1">
                 تاریخ
               </label>
-              <input
-                type="date"
+              <ShamsiDateInput
                 value={editDate}
-                onChange={(e) => setEditDate(e.target.value)}
-                className="input-field w-full h-11 px-3 rounded-xl text-sm tabular-nums"
+                onChange={setEditDate}
+                dateSystem={dateSystem}
+                label="انتخاب تاریخ تراکنش"
               />
             </div>
           </div>
+          {editError && (
+            <p className="text-xs font-bold text-rose-700 bg-rose-100/90 border border-rose-200 rounded-xl px-3 py-2">
+              {editError}
+            </p>
+          )}
           <button
             type="submit"
             className="btn-primary w-full h-12 rounded-xl text-sm font-bold cursor-pointer"
@@ -319,7 +353,7 @@ export function ArchivePage({
       >
         <div className="space-y-4 text-sm">
           <p className="text-[var(--text-primary)]">
-            آیا مطمئن هستید که می‌خواهید تمامی <strong>{state.transactions.length}</strong> تراکنش را حذف کنید؟ این عمل قابل بازگشت نیست.
+            آیا مطمئن هستید که می‌خواهید تمامی <strong>{state.transactions.length}</strong> تراکنش را به سطل زباله منتقل کنید؟ از بخش «سطل زباله» می‌توانید دوباره آن‌ها را بازگردانی کنید.
           </p>
           <div className="grid grid-cols-2 gap-3">
             <button

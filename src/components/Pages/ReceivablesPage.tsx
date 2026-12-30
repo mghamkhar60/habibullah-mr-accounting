@@ -1,5 +1,5 @@
-import { FormEvent, useState } from 'react';
-import { Banknote, Handshake, Plus, Trash2, UserRound } from 'lucide-react';
+import { FormEvent, useMemo, useState } from 'react';
+import { Banknote, FileDown, Handshake, Plus, Trash2, UserRound } from 'lucide-react';
 import { AppState, ReceivableItem } from '../../types';
 import {
   formatDate,
@@ -8,7 +8,10 @@ import {
   getTodayISO,
   parseNumericInput,
 } from '../../utils/format';
+import { printReceivablesPDF } from '../../utils/printReport';
 import { Modal } from '../Modal';
+import { ShamsiDateInput } from '../ShamsiDateInput';
+import { getCustomerSuggestions, PartyAutocomplete } from '../PartyAutocomplete';
 
 interface ReceivablesPageProps {
   state: AppState;
@@ -31,6 +34,7 @@ export function ReceivablesPage({
 }: ReceivablesPageProps) {
   const { currency, dateSystem } = state.settings;
   const totalReceivables = state.receivables.reduce((s, r) => s + r.amount, 0);
+  const customerSuggestions = useMemo(() => getCustomerSuggestions(state), [state]);
 
   const [collectTarget, setCollectTarget] = useState<ReceivableItem | null>(null);
   const [collectAmountStr, setCollectAmountStr] = useState('');
@@ -101,21 +105,31 @@ export function ReceivablesPage({
 
   return (
     <div className="max-w-3xl mx-auto space-y-4">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-extrabold text-white">طلب‌ها</h2>
           <p className="text-xs text-[var(--text-on-dark-muted)]">
             مشتریانی که حساب باز یا خرید نسیه نزد فروشگاه دارند
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowAdd(true)}
-          className="btn-primary h-11 px-4 rounded-xl text-sm font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          افزودن طلب
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => printReceivablesPDF(state)}
+            className="btn-danger h-11 px-3.5 rounded-xl text-sm font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+          >
+            <FileDown className="w-4 h-4" />
+            خروجی PDF
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowAdd(true)}
+            className="btn-primary h-11 px-4 rounded-xl text-sm font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            افزودن طلب
+          </button>
+        </div>
       </div>
 
       {state.receivables.length === 0 ? (
@@ -271,11 +285,11 @@ export function ReceivablesPage({
               <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1.5">
                 تاریخ
               </label>
-              <input
-                type="date"
+              <ShamsiDateInput
                 value={collectDate}
-                onChange={(e) => setCollectDate(e.target.value)}
-                className="input-field w-full h-11 px-3 rounded-xl text-sm tabular-nums"
+                onChange={setCollectDate}
+                dateSystem={dateSystem}
+                label="انتخاب تاریخ دریافت"
               />
             </div>
 
@@ -302,12 +316,16 @@ export function ReceivablesPage({
             <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1.5">
               نام مشتری
             </label>
-            <input
-              type="text"
-              required
+            <PartyAutocomplete
               value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              className="input-field w-full h-11 px-3 rounded-xl text-sm"
+              onChange={setNewName}
+              suggestions={customerSuggestions}
+              onSelectSuggestion={(item) => {
+                if (item.phone) setNewPhone(item.phone);
+                if (item.plateNumber) setNewPlate(item.plateNumber);
+              }}
+              placeholder="نام کامل مشتری..."
+              required
             />
           </div>
           <div className="grid grid-cols-2 gap-3">

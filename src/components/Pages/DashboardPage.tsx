@@ -6,14 +6,24 @@ import {
   CreditCard,
   FileBarChart2,
   Handshake,
+  Images,
   Package,
   PlusCircle,
+  Printer,
   ShoppingCart,
+  Sparkles,
   Store,
+  Trash2,
   TrendingUp,
   Wallet,
 } from 'lucide-react';
 import { AppState, PageId, ReportPeriod } from '../../types';
+import {
+  ARTISTIC_TIRE_PHOTOS,
+  getResolvedPhotoMeta,
+  SHOP_BANNER_POSTER,
+  TIRE_PHOTO_GALLERY,
+} from '../../data/tireCatalog';
 import {
   formatDate,
   formatMoney,
@@ -30,6 +40,7 @@ import { GlassTabBar } from '../GlassMenuBar';
 interface DashboardPageProps {
   state: AppState;
   onNavigate: (page: PageId) => void;
+  onOpenPhotos: (photoId?: string) => void;
 }
 
 const PERIOD_LABELS: Record<ReportPeriod, string> = {
@@ -39,13 +50,13 @@ const PERIOD_LABELS: Record<ReportPeriod, string> = {
   all: 'همه سوابق',
 };
 
-export function DashboardPage({ state, onNavigate }: DashboardPageProps) {
+export function DashboardPage({ state, onNavigate, onOpenPhotos }: DashboardPageProps) {
   const [period, setPeriod] = useState<ReportPeriod>('week');
   const { currency, dateSystem, appName, subtitle } = state.settings;
 
   const filteredTx = useMemo(
-    () => state.transactions.filter((t) => isInPeriod(t.date, period)),
-    [state.transactions, period]
+    () => state.transactions.filter((t) => isInPeriod(t.date, period, dateSystem)),
+    [state.transactions, period, dateSystem]
   );
 
   const stats = useMemo(() => {
@@ -430,6 +441,101 @@ export function DashboardPage({ state, onNavigate }: DashboardPageProps) {
             ))}
           </div>
         )}
+      </section>
+
+      {/* Artistic Tire Studio Photos Strip */}
+      <section className="glass-dark rounded-2xl p-4 sm:p-5 space-y-3 border border-white/15 shadow-lg">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-5 h-5 text-cyan-300" />
+            <h2 className="text-base font-extrabold text-white">
+              گالری عکس‌های هنری و واقعی لاستیک‌ها
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenPhotos()}
+            className="h-9 px-3 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-300/40 text-cyan-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+          >
+            <Images className="w-4 h-4" />
+            مشاهده همه ({TIRE_PHOTO_GALLERY.length})
+          </button>
+        </div>
+
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
+          {ARTISTIC_TIRE_PHOTOS.map((photo) => {
+            const meta = getResolvedPhotoMeta(photo, state.photoMeta);
+            return (
+              <button
+                key={photo.id}
+                type="button"
+                onClick={() => onOpenPhotos(photo.id)}
+                className="group relative aspect-square rounded-xl overflow-hidden border border-white/15 hover:border-cyan-300 transition-all cursor-pointer"
+                title={`${meta.brand} — کلیک برای مشاهده همه عکس‌ها`}
+              >
+                <ImageWithFallback
+                  src={photo.artSrc!}
+                  alt={meta.label}
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                />
+                <span className="absolute inset-x-0 bottom-0 p-1.5 bg-gradient-to-t from-black/85 to-transparent text-[10px] font-bold text-white text-center truncate">
+                  {meta.brand}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Shop Showcase Banner using the user's real shop poster */}
+      <section className="glass-dark rounded-2xl overflow-hidden border border-white/15 shadow-lg">
+        <div className="grid grid-cols-1 md:grid-cols-12 items-center">
+          <div className="md:col-span-5 bg-[#042d38] overflow-hidden">
+            <ImageWithFallback
+              src={SHOP_BANNER_POSTER}
+              alt="پوستر لاستیک‌فروشی حبیب‌الله نورزایی"
+              className="w-full h-48 md:h-full object-cover object-center"
+            />
+          </div>
+          <div className="md:col-span-7 p-5 space-y-3">
+            <div>
+              <h2 className="text-lg font-extrabold text-white">
+                لاستیک‌فروشی حبیب‌الله نورزایی
+              </h2>
+              <p className="text-xs text-[var(--text-on-dark-muted)] mt-1">
+                برندهای تخصصی: <span className="font-bold text-cyan-200" dir="ltr">SICURO · ROCKPILLAR · ARIVO · X-RAN</span>
+              </p>
+              {state.profile.shopAddress && (
+                <p className="text-xs text-white/80 mt-1.5 leading-relaxed">
+                  {state.profile.shopAddress}
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => onNavigate('settings')}
+                className="h-9 px-3.5 rounded-xl bg-white/12 hover:bg-white/22 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-4 h-4 text-cyan-300" />
+                تنظیم چاپگر ۶ سانتی / بلوتوث
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('trash')}
+                className="h-9 px-3.5 rounded-xl bg-white/12 hover:bg-white/22 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4 text-rose-300" />
+                سطل زباله
+                {state.trash.length > 0 && (
+                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center tabular-nums">
+                    {state.trash.length}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
       </section>
     </div>
   );

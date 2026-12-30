@@ -1,8 +1,14 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useMemo, useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, Check } from 'lucide-react';
 import { AppState, TransactionType } from '../../types';
 import { TRANSACTION_CATEGORIES } from '../../data/seed';
 import { getCurrencyLabel, getTodayISO, parseNumericInput } from '../../utils/format';
+import { ShamsiDateInput } from '../ShamsiDateInput';
+import {
+  getCustomerSuggestions,
+  getSupplierSuggestions,
+  PartyAutocomplete,
+} from '../PartyAutocomplete';
 
 export interface NewTransactionPayload {
   type: TransactionType;
@@ -19,7 +25,7 @@ interface TransactionFormPageProps {
 }
 
 export function TransactionFormPage({ state, onSubmit }: TransactionFormPageProps) {
-  const { currency } = state.settings;
+  const { currency, dateSystem } = state.settings;
   const [type, setType] = useState<TransactionType>('income');
   const [amountStr, setAmountStr] = useState('');
   const [description, setDescription] = useState('');
@@ -27,6 +33,11 @@ export function TransactionFormPage({ state, onSubmit }: TransactionFormPageProp
   const [category, setCategory] = useState(TRANSACTION_CATEGORIES[0]);
   const [date, setDate] = useState(getTodayISO());
   const [error, setError] = useState('');
+
+  const partySuggestions = useMemo(
+    () => (type === 'income' ? getCustomerSuggestions(state) : getSupplierSuggestions(state)),
+    [state, type]
+  );
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -151,11 +162,12 @@ export function TransactionFormPage({ state, onSubmit }: TransactionFormPageProp
               امروز
             </button>
           </div>
-          <input
-            type="date"
+          <ShamsiDateInput
             value={date}
-            onChange={(e) => setDate(e.target.value)}
-            className="input-field w-full h-12 px-3 rounded-xl text-sm tabular-nums"
+            onChange={setDate}
+            dateSystem={dateSystem}
+            className="h-12"
+            label="انتخاب تاریخ تراکنش"
           />
         </div>
       </div>
@@ -164,12 +176,12 @@ export function TransactionFormPage({ state, onSubmit }: TransactionFormPageProp
         <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1.5">
           طرف حساب (اختیاری)
         </label>
-        <input
-          type="text"
+        <PartyAutocomplete
           value={partyName}
-          onChange={(e) => setPartyName(e.target.value)}
+          onChange={setPartyName}
+          suggestions={partySuggestions}
           placeholder="نام شخص یا شرکت..."
-          className="input-field w-full h-12 px-4 rounded-xl text-sm"
+          className="h-12"
         />
       </div>
 

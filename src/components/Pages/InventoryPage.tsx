@@ -1,12 +1,20 @@
 import { FormEvent, useMemo, useState } from 'react';
-import { Pencil, Plus, Search, Trash2, Warehouse } from 'lucide-react';
+import { FileDown, Images, Pencil, Plus, Search, Trash2, Warehouse } from 'lucide-react';
 import { AppState, TireItem } from '../../types';
+import {
+  findCatalogPhotoBySrc,
+  findTirePhoto,
+  getDisplayPhotoSrc,
+  getResolvedPhotoMeta,
+  TIRE_PHOTO_GALLERY,
+} from '../../data/tireCatalog';
 import {
   formatMoney,
   formatNumber,
   getCurrencyLabel,
   parseNumericInput,
 } from '../../utils/format';
+import { printInventoryPDF } from '../../utils/printReport';
 import { APP_IMAGES } from '../../assets';
 import { ImageWithFallback } from '../ImageWithFallback';
 import { Modal } from '../Modal';
@@ -16,11 +24,17 @@ interface InventoryPageProps {
   state: AppState;
   onSaveTire: (item: TireItem, isNew: boolean) => void;
   onDeleteTire: (id: string) => void;
+  onOpenPhotos: (photoId?: string) => void;
 }
 
 type InventoryTab = 'all' | 'brands' | 'sizes';
 
-export function InventoryPage({ state, onSaveTire, onDeleteTire }: InventoryPageProps) {
+export function InventoryPage({
+  state,
+  onSaveTire,
+  onDeleteTire,
+  onOpenPhotos,
+}: InventoryPageProps) {
   const { currency } = state.settings;
   const [tab, setTab] = useState<InventoryTab>('all');
   const [search, setSearch] = useState('');
@@ -34,6 +48,8 @@ export function InventoryPage({ state, onSaveTire, onDeleteTire }: InventoryPage
   const [purchaseStr, setPurchaseStr] = useState('');
   const [saleStr, setSaleStr] = useState('');
   const [note, setNote] = useState('');
+  const [image, setImage] = useState('');
+  const [formError, setFormError] = useState('');
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -81,6 +97,8 @@ export function InventoryPage({ state, onSaveTire, onDeleteTire }: InventoryPage
     setPurchaseStr('');
     setSaleStr('');
     setNote('');
+    setImage('');
+    setFormError('');
     setEditing({
       id: `tire_${Date.now()}`,
       brand: '',
@@ -99,12 +117,19 @@ export function InventoryPage({ state, onSaveTire, onDeleteTire }: InventoryPage
     setPurchaseStr(String(item.purchasePrice));
     setSaleStr(String(item.salePrice));
     setNote(item.note || '');
+    setImage(item.image || '');
+    setFormError('');
     setEditing(item);
   };
 
   const handleSave = (e: FormEvent) => {
     e.preventDefault();
-    if (!editing || !brand.trim() || !size.trim()) return;
+    if (!editing) return;
+    if (!brand.trim() || !size.trim()) {
+      setFormError('لطفاً برند و سایز لاستیک را وارد کنید.');
+      return;
+    }
+    setFormError('');
     onSaveTire(
       {
         id: editing.id,
@@ -114,6 +139,7 @@ export function InventoryPage({ state, onSaveTire, onDeleteTire }: InventoryPage
         purchasePrice: parseNumericInput(purchaseStr),
         salePrice: parseNumericInput(saleStr),
         note: note.trim(),
+        image: image || findTirePhoto(brand, size, state.photoMeta),
       },
       isNew
     );
@@ -129,14 +155,32 @@ export function InventoryPage({ state, onSaveTire, onDeleteTire }: InventoryPage
             کنترل دقیق تعداد جفت لاستیک‌ها به تفکیک برند و سایز
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openNew}
-          className="btn-primary h-11 px-4 rounded-xl text-sm font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          افزودن لاستیک
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onOpenPhotos()}
+            className="h-11 px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-sm font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+          >
+            <Images className="w-4 h-4" />
+            بخش عکس‌ها ({TIRE_PHOTO_GALLERY.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => printInventoryPDF(state, filtered)}
+            className="btn-danger h-11 px-3.5 rounded-xl text-sm font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+          >
+            <FileDown className="w-4 h-4" />
+            خروجی PDF
+          </button>
+          <button
+            type="button"
+            onClick={openNew}
+            className="btn-primary h-11 px-4 rounded-xl text-sm font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            افزودن لاستیک
+          </button>
+        </div>
       </div>
 
       {/* Tabs matching mockup: همه / برندها / سایزها */}
@@ -180,13 +224,29 @@ export function InventoryPage({ state, onSaveTire, onDeleteTire }: InventoryPage
                   key={item.id}
                   className="glass-panel rounded-2xl p-4 flex items-center gap-3.5"
                 >
-                  <div className="w-20 h-20 rounded-xl overflow-hidden bg-[#eaf7f9] border border-black/10 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const imgSrc =
+                        item.image ||
+                        findTirePhoto(item.brand, item.size, state.photoMeta) ||
+                        APP_IMAGES.tireStudio;
+                      const catPhoto = findCatalogPhotoBySrc(imgSrc);
+                      onOpenPhotos(catPhoto?.id);
+                    }}
+                    className="w-20 h-20 rounded-xl overflow-hidden bg-[#062b35] border border-black/15 hover:ring-2 hover:ring-cyan-400 transition-all shrink-0 cursor-pointer"
+                    title="کلیک برای دیدن همه عکس‌های لاستیک‌ها"
+                  >
                     <ImageWithFallback
-                      src={APP_IMAGES.tireStudio}
+                      src={
+                        item.image ||
+                        findTirePhoto(item.brand, item.size, state.photoMeta) ||
+                        APP_IMAGES.tireStudio
+                      }
                       alt={`${item.brand} ${item.size}`}
                       className="w-full h-full object-cover"
                     />
-                  </div>
+                  </button>
 
                   <div className="flex-1 min-w-0">
                     <h3 className="text-base font-extrabold text-[var(--text-primary)] truncate">
@@ -238,24 +298,51 @@ export function InventoryPage({ state, onSaveTire, onDeleteTire }: InventoryPage
 
       {tab === 'brands' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {groupedByBrand.map(([bName, info]) => (
-            <div key={bName} className="glass-panel rounded-2xl p-4 flex items-center justify-between gap-3">
-              <div>
-                <h3 className="text-base font-extrabold text-[var(--text-primary)]">{bName}</h3>
-                <p className="text-xs text-[var(--text-muted)] mt-0.5" dir="ltr">
-                  {info.sizes.join(' · ')}
-                </p>
+          {groupedByBrand.map(([bName, info]) => {
+            const brandItem = filtered.find((i) => i.brand === bName);
+            const brandImg =
+              brandItem?.image ||
+              findTirePhoto(bName, info.sizes[0] || '', state.photoMeta) ||
+              APP_IMAGES.tireStudio;
+            const catPhoto = findCatalogPhotoBySrc(brandImg);
+            return (
+              <div
+                key={bName}
+                className="glass-panel rounded-2xl p-4 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => onOpenPhotos(catPhoto?.id)}
+                    className="w-16 h-16 rounded-xl overflow-hidden bg-[#062b35] border border-black/15 hover:ring-2 hover:ring-cyan-400 transition-all shrink-0 cursor-pointer"
+                    title="مشاهده همه عکس‌ها و تغییر عکس این برند"
+                  >
+                    <ImageWithFallback
+                      src={brandImg}
+                      alt={bName}
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                  <div className="min-w-0">
+                    <h3 className="text-base font-extrabold text-[var(--text-primary)] truncate">
+                      {bName}
+                    </h3>
+                    <p className="text-xs text-[var(--text-muted)] mt-0.5 truncate" dir="ltr">
+                      {info.sizes.join(' · ')}
+                    </p>
+                  </div>
+                </div>
+                <div className="text-left shrink-0">
+                  <p className="text-base font-extrabold text-emerald-700 tabular-nums">
+                    {formatNumber(info.pairs)} جفت
+                  </p>
+                  <p className="text-xs text-[var(--text-secondary)] tabular-nums">
+                    {formatMoney(info.value, currency)}
+                  </p>
+                </div>
               </div>
-              <div className="text-left shrink-0">
-                <p className="text-base font-extrabold text-emerald-700 tabular-nums">
-                  {formatNumber(info.pairs)} جفت
-                </p>
-                <p className="text-xs text-[var(--text-secondary)] tabular-nums">
-                  {formatMoney(info.value, currency)}
-                </p>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -386,6 +473,47 @@ export function InventoryPage({ state, onSaveTire, onDeleteTire }: InventoryPage
               className="input-field w-full h-11 px-3 rounded-xl text-sm"
             />
           </div>
+
+          {/* Photo picker from user's real tire photos */}
+          <div>
+            <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1.5">
+              انتخاب عکس لاستیک از گالری فروشگاه
+            </label>
+            <div className="grid grid-cols-5 sm:grid-cols-6 gap-2 max-h-40 overflow-y-auto p-1 rounded-xl bg-black/5">
+              {TIRE_PHOTO_GALLERY.map((photo) => {
+                const displaySrc = getDisplayPhotoSrc(photo, true);
+                const meta = getResolvedPhotoMeta(photo, state.photoMeta);
+                const active =
+                  (image || findTirePhoto(brand, size, state.photoMeta)) === displaySrc ||
+                  image === photo.src;
+                return (
+                  <button
+                    key={photo.id}
+                    type="button"
+                    onClick={() => setImage(displaySrc)}
+                    className={`aspect-square rounded-lg overflow-hidden border-2 transition-all cursor-pointer ${
+                      active
+                        ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/40'
+                        : 'border-transparent hover:border-black/25'
+                    }`}
+                    title={`${meta.brand} — ${meta.label}`}
+                  >
+                    <ImageWithFallback
+                      src={displaySrc}
+                      alt={meta.label}
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {formError && (
+            <p className="text-xs font-bold text-rose-700 bg-rose-100/90 border border-rose-200 rounded-xl px-3 py-2">
+              {formError}
+            </p>
+          )}
 
           <button
             type="submit"

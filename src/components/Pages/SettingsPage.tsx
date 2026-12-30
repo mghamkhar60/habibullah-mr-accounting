@@ -1,6 +1,8 @@
 import { FormEvent, useEffect, useState } from 'react';
 import {
   Bell,
+  Bluetooth,
+  BluetoothConnected,
   Calendar,
   Check,
   Coins,
@@ -11,24 +13,38 @@ import {
   Palette,
   PenLine,
   PlusCircle,
+  Printer,
   Type,
   UserRound,
 } from 'lucide-react';
 import {
   AppSettings,
+  AppState,
   CurrencyId,
   DateSystem,
   FontFamilyId,
   FontSizeId,
   MenuStyleId,
+  PaperSizeId,
   ThemeId,
 } from '../../types';
 import { GlassMenuBar, GlassMenuItem, MENU_STYLE_OPTIONS } from '../GlassMenuBar';
+import {
+  connectBluetoothPrinter,
+  disconnectBluetoothPrinter,
+  getConnectedPrinterName,
+  isBluetoothSupported,
+  printTestReceiptBluetooth,
+} from '../../utils/bluetoothPrinter';
+import { printReceiptDocument } from '../../utils/printReport';
+import { getTodayISO } from '../../utils/format';
 
 interface SettingsPageProps {
+  state: AppState;
   settings: AppSettings;
   onSave: (next: AppSettings) => void;
   onLivePreview: (partial: Partial<AppSettings>) => void;
+  onNotify: (msg: string) => void;
 }
 
 const THEME_OPTIONS: { id: ThemeId; label: string; swatch: string; ring: string }[] = [
@@ -57,9 +73,18 @@ const INITIAL_PREVIEW_ACTIVE: Record<MenuStyleId, PreviewTabId> = {
   'floating-button': 'create',
 };
 
-export function SettingsPage({ settings, onSave, onLivePreview }: SettingsPageProps) {
+export function SettingsPage({
+  state,
+  settings,
+  onSave,
+  onLivePreview,
+  onNotify,
+}: SettingsPageProps) {
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [pinError, setPinError] = useState('');
+  const [btStatus, setBtStatus] = useState<string>('');
+  const [btBusy, setBtBusy] = useState(false);
+  const [btConnectedName, setBtConnectedName] = useState<string>(() => getConnectedPrinterName());
   const [previewTabs, setPreviewTabs] = useState<Record<MenuStyleId, PreviewTabId>>(
     INITIAL_PREVIEW_ACTIVE
   );
@@ -68,6 +93,67 @@ export function SettingsPage({ settings, onSave, onLivePreview }: SettingsPagePr
   useEffect(() => {
     setDraft(settings);
   }, [settings]);
+
+  const updatePrint = (partial: Partial<AppSettings['print']>) => {
+    setDraft((d) => ({ ...d, print: { ...d.print, ...partial } }));
+  };
+
+  const handleConnectBt = async () => {
+    setBtBusy(true);
+    setBtStatus('');
+    try {
+      const { name } = await connectBluetoothPrinter();
+      setBtConnectedName(name);
+      updatePrint({ bluetoothPrinterName: name });
+      onLivePreview({ print: { ...draft.print, bluetoothPrinterName: name } });
+      setBtStatus(`اتصال موفق به چاپگر: ${name}`);
+      onNotify(`چاپگر بلوتوث «${name}» متصل شد`);
+    } catch (err) {
+      setBtStatus(err instanceof Error ? err.message : 'اتصال به بلوتوث انجام نشد.');
+    } finally {
+      setBtBusy(false);
+    }
+  };
+
+  const handleDisconnectBt = () => {
+    disconnectBluetoothPrinter();
+    setBtConnectedName('');
+    setBtStatus('اتصال بلوتوث قطع شد.');
+  };
+
+  const handleTestBtPrint = async () => {
+    setBtBusy(true);
+    setBtStatus('');
+    try {
+      await printTestReceiptBluetooth({ ...state, settings: draft });
+      setBtStatus('برگ آزمایشی با موفقیت به چاپگر بلوتوث ارسال شد.');
+      onNotify('چاپ آزمایشی ارسال شد');
+    } catch (err) {
+      setBtStatus(err instanceof Error ? err.message : 'خطا در چاپ آزمایشی.');
+    } finally {
+      setBtBusy(false);
+    }
+  };
+
+  const handleTestBrowserThermal = () => {
+    printReceiptDocument(
+      { ...state, settings: draft },
+      {
+        id: 'TEST-58',
+        kind: 'sale',
+        partyName: 'مشتری آزمایشی',
+        phone: state.profile.phone,
+        plateNumber: 'HRT-1234',
+        itemsSummary: '1 جفت Sicuro 385/55R22.5',
+        totalAmount: 31500,
+        amount: 31500,
+        remainingAmount: 0,
+        reason: 'تست چاپ ورقه ۶ سانتی‌متری (58mm)',
+        date: getTodayISO(),
+      },
+      draft.print.paperSize
+    );
+  };
 
   const handleSelectTheme = (theme: ThemeId) => {
     setDraft((d) => ({ ...d, theme }));
@@ -403,6 +489,187 @@ export function SettingsPage({ settings, onSave, onLivePreview }: SettingsPagePr
           )}
           {pinError && <p className="text-xs font-bold text-rose-700">{pinError}</p>}
         </div>
+      </div>
+
+      {/* Bluetooth & 6cm Thermal Printer Settings */}
+      <div className="glass-panel rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm font-extrabold text-[var(--text-primary)]">
+            <Printer className="w-5 h-5 text-[var(--accent)]" />
+            تنظیمات چاپ و چاپگر بلوتوث (ورقه ۶ سانتی)
+          </div>
+          <span
+            className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${
+              btConnectedName
+                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                : 'bg-black/8 text-[var(--text-muted)]'
+            }`}
+          >
+            {btConnectedName ? `متصل: ${btConnectedName}` : 'بلوتوث متصل نیست'}
+          </span>
+        </div>
+
+        {/* Paper Size */}
+        <div>
+          <label className="block text-xs font-bold text-[var(--text-secondary)] mb-2">
+            اندازه پیش‌فرض رسید و فاکتور
+          </label>
+          <div className="grid grid-cols-2 gap-2.5">
+            {([
+              ['thermal58', 'ورقه ۶ سانتی‌متری (58mm حرارتی)'],
+              ['a4', 'برگه استاندارد A4'],
+            ] as [PaperSizeId, string][]).map(([sz, label]) => (
+              <button
+                key={sz}
+                type="button"
+                onClick={() => updatePrint({ paperSize: sz })}
+                className={`h-11 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  draft.print.paperSize === sz
+                    ? 'bg-[var(--accent)] text-white shadow-sm'
+                    : 'bg-white/75 text-[var(--text-primary)] border border-black/10 hover:bg-white'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Thermal Width & Darkness */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
+              عرض رول حرارتی
+            </label>
+            <select
+              value={draft.print.thermalWidthPx}
+              onChange={(e) =>
+                updatePrint({ thermalWidthPx: Number(e.target.value) as 384 | 576 })
+              }
+              className="input-field w-full h-11 px-3 rounded-xl text-sm font-semibold"
+            >
+              <option value={384}>۵۸ میلی‌متر / حدود ۶ سانت (384px)</option>
+              <option value={576}>۸۰ میلی‌متر / حدود ۸ سانت (576px)</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1.5">
+              تیرگی / تراکم چاپ
+            </label>
+            <select
+              value={draft.print.printDarkness}
+              onChange={(e) =>
+                updatePrint({ printDarkness: e.target.value as 'normal' | 'dark' })
+              }
+              className="input-field w-full h-11 px-3 rounded-xl text-sm font-semibold"
+            >
+              <option value="normal">معمولی (توصیه‌شده)</option>
+              <option value="dark">پررنگ (مناسب رول کمرنگ)</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Footer note & Address toggles */}
+        <div className="space-y-2.5 pt-2 border-t border-black/8">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-[var(--text-primary)]">
+              نمایش آدرس فروشگاه در پایین رسید
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={draft.print.showShopAddress}
+              onClick={() => updatePrint({ showShopAddress: !draft.print.showShopAddress })}
+              className={`w-11 h-6 rounded-full p-0.5 transition-colors flex items-center cursor-pointer ${
+                draft.print.showShopAddress ? 'bg-emerald-600 justify-start' : 'bg-slate-400 justify-end'
+              }`}
+            >
+              <span className="w-5 h-5 rounded-full bg-white shadow-sm" />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-[var(--text-primary)]">
+              نمایش پیام پایانی روی رسید
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={draft.print.showFooterNote}
+              onClick={() => updatePrint({ showFooterNote: !draft.print.showFooterNote })}
+              className={`w-11 h-6 rounded-full p-0.5 transition-colors flex items-center cursor-pointer ${
+                draft.print.showFooterNote ? 'bg-emerald-600 justify-start' : 'bg-slate-400 justify-end'
+              }`}
+            >
+              <span className="w-5 h-5 rounded-full bg-white shadow-sm" />
+            </button>
+          </div>
+
+          {draft.print.showFooterNote && (
+            <input
+              type="text"
+              value={draft.print.footerNote}
+              onChange={(e) => updatePrint({ footerNote: e.target.value })}
+              placeholder="متن پیام پایانی فاکتور..."
+              className="input-field w-full h-10 px-3 rounded-xl text-xs"
+            />
+          )}
+        </div>
+
+        {/* Bluetooth Action Buttons */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+          {!btConnectedName ? (
+            <button
+              type="button"
+              disabled={btBusy}
+              onClick={handleConnectBt}
+              className="btn-primary h-11 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
+            >
+              <Bluetooth className="w-4 h-4" />
+              {btBusy ? 'در حال جستجو...' : 'اتصال چاپگر بلوتوث'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleDisconnectBt}
+              className="btn-danger h-11 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <BluetoothConnected className="w-4 h-4" />
+              قطع اتصال بلوتوث
+            </button>
+          )}
+
+          <button
+            type="button"
+            disabled={btBusy || !btConnectedName}
+            onClick={handleTestBtPrint}
+            className="btn-success h-11 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+          >
+            <Printer className="w-4 h-4" />
+            تست چاپ بلوتوث
+          </button>
+
+          <button
+            type="button"
+            onClick={handleTestBrowserThermal}
+            className="h-11 px-3 rounded-xl bg-black/8 hover:bg-black/14 text-[var(--text-primary)] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Printer className="w-4 h-4" />
+            پیش‌نمایش / تست ۶ سانتی
+          </button>
+        </div>
+
+        {!isBluetoothSupported() && (
+          <p className="text-[11px] text-amber-800 bg-amber-100/90 border border-amber-300 rounded-xl px-3 py-2">
+            توجه: مرورگر فعلی از اتصال مستقیم Web Bluetooth پشتیبانی نمی‌کند. برای اتصال مستقیم بلوتوث از مرورگر Google Chrome روی اندروید یا کامپیوتر استفاده کنید؛ در همه مرورگرها دکمه «چاپ ۶ سانتی» برای چاپ حرارتی فعال است.
+          </p>
+        )}
+
+        {btStatus && (
+          <p className="text-xs font-bold text-sky-900 bg-sky-100/90 border border-sky-200 rounded-xl px-3 py-2">
+            {btStatus}
+          </p>
+        )}
       </div>
 
       <button

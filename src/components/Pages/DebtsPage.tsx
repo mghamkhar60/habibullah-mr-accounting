@@ -1,5 +1,5 @@
-import { FormEvent, useState } from 'react';
-import { Building2, Coins, CreditCard, Plus, Trash2 } from 'lucide-react';
+import { FormEvent, useMemo, useState } from 'react';
+import { Building2, Coins, CreditCard, FileDown, Plus, Trash2 } from 'lucide-react';
 import { AppState, DebtItem } from '../../types';
 import {
   formatDate,
@@ -8,7 +8,10 @@ import {
   getTodayISO,
   parseNumericInput,
 } from '../../utils/format';
+import { printDebtsPDF } from '../../utils/printReport';
 import { Modal } from '../Modal';
+import { ShamsiDateInput } from '../ShamsiDateInput';
+import { getSupplierSuggestions, PartyAutocomplete } from '../PartyAutocomplete';
 
 interface DebtsPageProps {
   state: AppState;
@@ -20,6 +23,7 @@ interface DebtsPageProps {
 export function DebtsPage({ state, onPayDebt, onAddDebt, onDeleteDebt }: DebtsPageProps) {
   const { currency, dateSystem } = state.settings;
   const totalDebts = state.debts.reduce((s, d) => s + d.amount, 0);
+  const supplierSuggestions = useMemo(() => getSupplierSuggestions(state), [state]);
 
   const [payTarget, setPayTarget] = useState<DebtItem | null>(null);
   const [payAmountStr, setPayAmountStr] = useState('');
@@ -82,21 +86,31 @@ export function DebtsPage({ state, onPayDebt, onAddDebt, onDeleteDebt }: DebtsPa
 
   return (
     <div className="max-w-3xl mx-auto space-y-4">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-extrabold text-white">بدهی‌ها</h2>
           <p className="text-xs text-[var(--text-on-dark-muted)]">
             حساب شرکت‌ها و فروشندگانی که به آن‌ها بدهکار هستید
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowAdd(true)}
-          className="btn-primary h-11 px-4 rounded-xl text-sm font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          افزودن بدهی
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => printDebtsPDF(state)}
+            className="btn-danger h-11 px-3.5 rounded-xl text-sm font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+          >
+            <FileDown className="w-4 h-4" />
+            خروجی PDF
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowAdd(true)}
+            className="btn-primary h-11 px-4 rounded-xl text-sm font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            افزودن بدهی
+          </button>
+        </div>
       </div>
 
       {/* Debt Cards */}
@@ -252,11 +266,11 @@ export function DebtsPage({ state, onPayDebt, onAddDebt, onDeleteDebt }: DebtsPa
               <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1.5">
                 تاریخ
               </label>
-              <input
-                type="date"
+              <ShamsiDateInput
                 value={payDate}
-                onChange={(e) => setPayDate(e.target.value)}
-                className="input-field w-full h-11 px-3 rounded-xl text-sm tabular-nums"
+                onChange={setPayDate}
+                dateSystem={dateSystem}
+                label="انتخاب تاریخ پرداخت"
               />
             </div>
 
@@ -283,12 +297,15 @@ export function DebtsPage({ state, onPayDebt, onAddDebt, onDeleteDebt }: DebtsPa
             <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1.5">
               نام شرکت یا فروشنده
             </label>
-            <input
-              type="text"
-              required
+            <PartyAutocomplete
               value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              className="input-field w-full h-11 px-3 rounded-xl text-sm"
+              onChange={setNewName}
+              suggestions={supplierSuggestions}
+              onSelectSuggestion={(item) => {
+                if (item.phone) setNewPhone(item.phone);
+              }}
+              placeholder="مثال: شرکت احمدی"
+              required
             />
           </div>
           <div>
