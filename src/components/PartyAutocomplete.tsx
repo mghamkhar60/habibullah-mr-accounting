@@ -143,7 +143,7 @@ export function PartyAutocomplete({
 
   const filtered = useMemo(() => {
     const q = value.trim().toLowerCase();
-    if (!q) return suggestions.slice(0, 8);
+    if (!q) return [];
     return suggestions
       .filter(
         (item) =>
@@ -159,7 +159,7 @@ export function PartyAutocomplete({
       window.clearTimeout(blurTimerRef.current);
       blurTimerRef.current = null;
     }
-    setOpen(true);
+    setOpen(Boolean(value.trim()));
   };
 
   const handleBlur = () => {
@@ -182,19 +182,21 @@ export function PartyAutocomplete({
         value={value}
         onChange={(e) => {
           onChange(e.target.value);
-          setOpen(true);
+          setOpen(Boolean(e.target.value.trim()));
         }}
         onFocus={handleFocus}
         onBlur={handleBlur}
         onKeyDown={(e) => {
           if (e.key === 'Escape') setOpen(false);
         }}
-        autoComplete="off"
+        autoComplete="new-password"
+        autoCorrect="off"
+        spellCheck={false}
         placeholder={placeholder}
         className={`input-field w-full px-3 rounded-xl text-sm ${className}`}
       />
 
-      {open && filtered.length > 0 && (
+      {open && value.trim().length > 0 && filtered.length > 0 && (
         <div
           role="listbox"
           className="absolute z-40 mt-1.5 w-full rounded-2xl bg-white/95 backdrop-blur-xl border border-black/15 shadow-2xl overflow-hidden max-h-60 overflow-y-auto"
