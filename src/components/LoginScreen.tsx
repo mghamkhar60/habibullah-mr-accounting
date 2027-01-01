@@ -22,7 +22,7 @@ export function LoginScreen({ appName, subtitle, onAuthenticated }: LoginScreenP
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault(); setError(''); setMessage('');
     const cleanEmail = email.trim().toLowerCase();
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(cleanEmail)) { setError('آدرس ایمیل معتبر وارد کنید.'); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) { setError('آدرس ایمیل معتبر وارد کنید.'); return; }
     if (password.length < 8) { setError('رمز عبور باید حداقل ۸ نویسه باشد.'); return; }
     if (mode === 'signup' && password !== confirmPassword) { setError('تکرار رمز عبور یکسان نیست.'); return; }
     setBusy(true);
