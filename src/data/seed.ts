@@ -134,9 +134,9 @@ const VALID_MENU_STYLES = new Set([
   'floating-button',
 ]);
 
-export function loadState(): AppState {
+export function loadState(userId?: string): AppState {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(userId ? `${STORAGE_KEY}:${userId}` : STORAGE_KEY);
     if (!raw) return createInitialState();
     const parsed = JSON.parse(raw) as Partial<AppState>;
     const defaults = createInitialState();
@@ -183,9 +183,10 @@ export function loadState(): AppState {
   }
 }
 
-export function saveState(state: AppState): boolean {
+export function saveState(state: AppState, userId?: string): boolean {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    if (!userId) return false;
+    localStorage.setItem(`${STORAGE_KEY}:${userId}`, JSON.stringify(state));
     return true;
   } catch {
     return false;
