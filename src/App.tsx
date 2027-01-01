@@ -69,6 +69,7 @@ import { TrashPage } from './components/Pages/TrashPage';
 import { PhotosPage } from './components/Pages/PhotosPage';
 import { ProfilePage } from './components/Pages/ProfilePage';
 import { AdminPage } from './components/Pages/AdminPage';
+import { LockScreen } from './components/LockScreen';
 import { supabase } from './lib/supabase';
 import { CustomersPage } from './components/Pages/CustomersPage';
 
@@ -136,6 +137,7 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
   const [authChecking, setAuthChecking] = useState(true);
+  const [pinLocked, setPinLocked] = useState(false);
   const [cloudReady, setCloudReady] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [initialPhotoId, setInitialPhotoId] = useState<string | null>(null);
@@ -192,12 +194,16 @@ export default function App() {
       const localState = loadState(user.id);
       setState({ ...localState, profile: { ...localState.profile, email } });
       setAuthenticated(true);
+      setPinLocked(email !== 'mghamkhar60@gmail.com' && localState.settings.pinEnabled && /^\\d{4}$/.test(localState.settings.pinCode));
       try {
         const cloudState = await loadCloudState(user.id);
         let nextState = cloudState || localState;
         const globalResult = await supabase.from('mr_global_settings').select('data').eq('id', 'main').maybeSingle();
         if (!globalResult.error && globalResult.data?.data) nextState = { ...nextState, settings: { ...nextState.settings, ...globalResult.data.data } };
-        if (active) setState({ ...nextState, profile: { ...nextState.profile, email } });
+        if (active) {
+          setState({ ...nextState, profile: { ...nextState.profile, email } });
+          setPinLocked(email !== 'mghamkhar60@gmail.com' && nextState.settings.pinEnabled && /^\\d{4}$/.test(nextState.settings.pinCode));
+        }
       } catch (error) { console.error('MR session restore sync failed:', error); }
       if (active) { setCloudReady(true); setAuthChecking(false); }
     };
@@ -219,11 +225,20 @@ export default function App() {
 
   useEffect(() => {
     if (!authenticated || !authUserId || !cloudReady) return;
-    const sync = () => { void saveCloudState(authUserId, state).catch((error) => { console.error('MR cloud sync failed:', error); showToast('اطلاعات در دستگاه ذخیره شد؛ همگام‌سازی ابری انجام نشد.', 4500); }); };
-    const timer = window.setTimeout(sync, 1200);
+    const intervalHours = Math.min(24, Math.max(1, Number(state.settings.backupIntervalHours || 6)));
+    const sync = () => { if (!navigator.onLine) return; void saveCloudState(authUserId, state).catch((error) => { console.error('MR cloud backup failed:', error); showToast('پشتیبان محلی محفوظ است؛ پشتیبان ابری ناموفق بود.', 4500); }); };
+    const timer = window.setInterval(sync, intervalHours * 60 * 60 * 1000);
     window.addEventListener('online', sync);
-    return () => { window.clearTimeout(timer); window.removeEventListener('online', sync); };
+    return () => { window.clearInterval(timer); window.removeEventListener('online', sync); };
   }, [state, authenticated, authUserId, cloudReady]);
+
+  // Lock the sales workspace whenever the app returns from the background.
+  useEffect(() => {
+    if (!authenticated || authEmail === 'mghamkhar60@gmail.com') return;
+    const handleVisibility = () => { if (document.visibilityState === 'hidden' && state.settings.pinEnabled && /^\\d{4}$/.test(state.settings.pinCode)) setPinLocked(true); };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [authenticated, authEmail, state.settings.pinEnabled, state.settings.pinCode]);
 
   // Apply theme, language direction, font family, and font size to root HTML
   useEffect(() => {
@@ -1262,6 +1277,8 @@ export default function App() {
   };
 
   // Real offline local-account login. No biometric or PIN fallback.
+  if (authenticated && authEmail !== 'mghamkhar60@gmail.com' && pinLocked && state.settings.pinEnabled && /^\\d{4}$/.test(state.settings.pinCode)) return <LockScreen appName={state.settings.appName} expectedPin={state.settings.pinCode} onUnlock={() => setPinLocked(false)} />;
+
   if (authChecking) return <div className='min-h-screen flex items-center justify-center bg-[#031719] text-teal-100'>در حال بررسی نشست کاربری...</div>;
 
   if (!authenticated) {
@@ -1276,6 +1293,7 @@ export default function App() {
           const localState = loadState(user.id);
           setState({ ...localState, profile: { ...localState.profile, email: user.email } });
           setAuthenticated(true);
+          setPinLocked(false);
           setPage(user.email.toLowerCase() === 'mghamkhar60@gmail.com' ? 'admin' : 'dashboard');
           loadCloudState(user.id).then(async (cloudState) => {
             let nextState = cloudState || localState;
