@@ -66,30 +66,26 @@ export function LoginScreen({ appName, subtitle, onAuthenticated }: LoginScreenP
           options: { data: { name: name.trim() } },
         });
         if (authError) throw authError;
-        if (!data.session || !data.user) {
-          setMessage('ثبت‌نام انجام شد. ایمیل خود را تأیید کنید، سپس منتظر تأیید مدیر بمانید.');
+        if (!data.user) throw new Error('ثبت‌نام انجام نشد.');
+        if (!data.session) {
+          setMessage('ثبت‌نام انجام شد. ایمیل خود را تأیید کنید و سپس وارد شوید.');
           setMode('login'); return;
         }
-        const { data: profile } = await supabase.from('profiles').select('approval_status').eq('id', data.user.id).maybeSingle();
-        if (profile?.approval_status !== 'approved' && cleanEmail !== 'mghamkhar60@gmail.com') {
-          await supabase.auth.signOut();
-          setMessage('درخواست شما ثبت شد و پس از تأیید مدیر فعال می‌شود.'); return;
-        }
+        const { error: registerError } = await supabase.rpc('mr_register_user', { p_name: name.trim() });
+        if (registerError) throw registerError;
         onAuthenticated({ id: data.user.id, email: cleanEmail }); return;
       }
       const { data, error: authError } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
       if (authError) throw authError;
       if (!data.user) throw new Error('ورود انجام نشد.');
-      const { data: profile, error: profileError } = await supabase.from('profiles').select('approval_status').eq('id', data.user.id).single();
-      if (profileError) throw profileError;
-      if (profile.approval_status !== 'approved' && cleanEmail !== 'mghamkhar60@gmail.com') {
-        await supabase.auth.signOut();
-        setMessage(profile.approval_status === 'rejected' ? 'درخواست عضویت شما رد شده است.' : 'حساب شما هنوز توسط مدیر تأیید نشده است.'); return;
+      if (cleanEmail !== 'mghamkhar60@gmail.com') {
+        const { error: registerError } = await supabase.rpc('mr_register_user', { p_name: name.trim() || null });
+        if (registerError) throw registerError;
       }
       if (cleanEmail !== 'mghamkhar60@gmail.com') {
         const { data: subscription, error: subscriptionError } = await supabase.from('subscriptions').select('status,expires_at,trial_ends_at,disabled').eq('user_id', data.user.id).maybeSingle();
         if (subscriptionError) throw subscriptionError;
-        if (!subscription || subscription.disabled || (subscription.expires_at && new Date(subscription.expires_at).getTime() < Date.now()) || (!subscription.expires_at && subscription.trial_ends_at && new Date(subscription.trial_ends_at).getTime() < Date.now())) {
+        if (!subscription || subscription.disabled || subscription.status !== 'active' || (subscription.expires_at && new Date(subscription.expires_at).getTime() < Date.now()) || (!subscription.expires_at && subscription.trial_ends_at && new Date(subscription.trial_ends_at).getTime() < Date.now())) {
           await supabase.auth.signOut();
           setMessage('دسترسی فروش حساب شما پایان یافته یا غیرفعال است. برای تمدید، کد فعال‌سازی را از مدیر دریافت کنید.'); return;
         }
