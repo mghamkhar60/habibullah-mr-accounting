@@ -14,7 +14,8 @@ export type PageId =
   | 'backup'
   | 'trash'
   | 'photos'
-  | 'profile';
+  | 'profile'
+  | 'admin';
 
 export type ThemeId = 'teal' | 'green' | 'purple' | 'red';
 export type MenuStyleId =
