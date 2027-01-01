@@ -39,6 +39,7 @@ import {
   UserProfile,
 } from './types';
 import { createInitialState, loadState, saveState } from './data/seed';
+import { loadCloudState, saveCloudState } from './lib/cloudSync';
 import { findTirePhoto, TireCatalogPhoto } from './data/tireCatalog';
 import { getTodayISO, makeId } from './utils/format';
 import { setReportPreviewHandler } from './utils/printReport';
@@ -128,6 +129,7 @@ export default function App() {
   const [page, setPage] = useState<PageId>('dashboard');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
+  const [cloudReady, setCloudReady] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [initialPhotoId, setInitialPhotoId] = useState<string | null>(null);
   const [reportPreview, setReportPreview] = useState<ReportPreviewPayload | null>(null);
@@ -169,6 +171,8 @@ export default function App() {
       quotaWarnedRef.current = false;
     }
   }, [state, authenticated, authUserId]);
+
+  useEffect(() => { if (!authenticated || !authUserId || !cloudReady) return; const timer = window.setTimeout(() => { void saveCloudState(authUserId, state).catch((error) => { console.error('MR cloud sync failed:', error); showToast('اطلاعات در دستگاه ذخیره شد؛ همگام‌سازی ابری انجام نشد.', 4500); }); }, 1200); return () => window.clearTimeout(timer); }, [state, authenticated, authUserId, cloudReady]);
 
   // Apply theme, language direction, font family, and font size to root HTML
   useEffect(() => {
