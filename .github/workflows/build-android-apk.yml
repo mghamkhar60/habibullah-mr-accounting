@@ -338,6 +338,25 @@ jobs:
           '
           echo "MR launcher icon installed."
 
+      - name: Restore stable Android signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: mr-accounting-android-signing-v1
+
+      - name: Set increasing Android version code
+        run: |
+          node -e '
+            const fs = require("fs");
+            const p = "android/app/build.gradle";
+            let g = fs.readFileSync(p, "utf8");
+            const code = Number(process.env.GITHUB_RUN_NUMBER || 1);
+            g = g.replace(/versionCode\\s+\\d+/, "versionCode " + code);
+            g = g.replace(/versionName\\s+["\\'][^"\\']*["\\']/, "versionName \\"1." + code + "\\"");
+            fs.writeFileSync(p, g);
+            console.log("Android versionCode set to " + code);
+          '
+
       - name: Build APK
         working-directory: android
         run: |
