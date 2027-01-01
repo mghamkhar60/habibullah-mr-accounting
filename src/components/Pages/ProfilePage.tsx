@@ -22,6 +22,7 @@ import { AppState, PageId, UserProfile } from '../../types';
 import { compressImageFile } from '../../utils/imageUpload';
 import { ProfileAvatar } from '../ProfileAvatar';
 import { Modal } from '../Modal';
+import { supabase } from '../../lib/supabase';
 
 interface ProfilePageProps {
   state: AppState;
@@ -50,6 +51,8 @@ export function ProfilePage({
   const [showAbout, setShowAbout] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [activationCode, setActivationCode] = useState('');
+  const [activationBusy, setActivationBusy] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
   const handleAvatarSelected = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -244,6 +247,14 @@ export function ProfilePage({
             <MapPin className="w-3.5 h-3.5 shrink-0 text-cyan-300" />
             {profile.shopAddress || 'ثبت نشده'}
           </span>
+        </div>
+      </div>
+
+      <div className="glass-dark rounded-2xl p-4 space-y-3">
+        <h3 className="text-sm font-extrabold text-white">فعال‌سازی یا تمدید دسترسی فروش</h3>
+        <div className="flex gap-2">
+          <input value={activationCode} onChange={(e)=>setActivationCode(e.target.value.toUpperCase())} dir="ltr" placeholder="MR-XXXXX-XXXXX" className="input-field min-w-0 flex-1 rounded-xl px-3 text-left" />
+          <button type="button" disabled={activationBusy || !activationCode.trim()} onClick={async()=>{setActivationBusy(true);try{const {data,error}=await supabase.rpc('redeem_activation_code',{p_code:activationCode.trim()});if(error)throw error;setActivationCode('');window.alert('دسترسی شما فعال شد. پایان اشتراک: '+new Date(data.expiresAt).toLocaleDateString('fa-AF'));}catch(e){window.alert(e instanceof Error?e.message:'فعال‌سازی ناموفق بود.');}finally{setActivationBusy(false);}}} className="btn-primary rounded-xl px-4 text-xs font-bold disabled:opacity-50">{activationBusy?'در حال بررسی':'فعال‌سازی'}</button>
         </div>
       </div>
 
