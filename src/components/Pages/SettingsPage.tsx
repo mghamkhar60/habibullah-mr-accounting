@@ -816,7 +816,6 @@ export function SettingsPage({
           </span>
         </div>
 
-        </div>}
       {/* Layout controls: paper size, width, darkness, font scale, alignment, margin */}
         <div className="space-y-3">
           <p className="text-xs font-extrabold text-[var(--accent)]">۱. نحوه چاپ و اندازه کاغذ</p>
@@ -1336,6 +1335,7 @@ export function SettingsPage({
           </p>
         )}
       </div>
+      </div>}
 
       <button
         type="submit"
