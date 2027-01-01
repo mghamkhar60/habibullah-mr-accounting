@@ -60,10 +60,10 @@ interface SettingsPageProps {
 }
 
 const THEME_OPTIONS: { id: ThemeId; label: string; swatch: string; ring: string }[] = [
-  { id: 'teal', label: 'آبی', swatch: 'from-cyan-500 to-teal-900', ring: 'ring-cyan-400' },
-  { id: 'green', label: 'سبز', swatch: 'from-emerald-400 to-emerald-900', ring: 'ring-emerald-400' },
-  { id: 'purple', label: 'بنفش', swatch: 'from-violet-400 to-indigo-950', ring: 'ring-violet-400' },
-  { id: 'gold', label: 'طلایی', swatch: 'from-amber-400 to-amber-900', ring: 'ring-amber-400' },
+  { id: 'teal', label: 'فیروزه‌ای', swatch: 'from-[#0F969C] to-[#05161A]', ring: 'ring-[#6DA5C0]' },
+  { id: 'green', label: 'سبز زمردی', swatch: 'from-[#8EB69B] to-[#051F20]', ring: 'ring-[#8EB69B]' },
+  { id: 'purple', label: 'بنفش', swatch: 'from-[#9D71E8] to-[#0B0720]', ring: 'ring-[#D1B8FF]' },
+  { id: 'red', label: 'قرمز یاقوتی', swatch: 'from-[#FF69B4] to-[#800021]', ring: 'ring-[#FF69B4]' },
 ];
 
 const FONT_OPTIONS: {
