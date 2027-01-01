@@ -97,7 +97,9 @@ export function LoginScreen({ appName, subtitle, onAuthenticated }: LoginScreenP
       if (cleanEmail !== 'mghamkhar60@gmail.com') {
         const { data: subscription, error: subscriptionError } = await supabase.from('subscriptions').select('status,expires_at,trial_ends_at,disabled').eq('user_id', data.user.id).maybeSingle();
         if (subscriptionError) throw subscriptionError;
-        if (!subscription || subscription.disabled || subscription.status !== 'active' || (subscription.expires_at && new Date(subscription.expires_at).getTime() < Date.now()) || (!subscription.expires_at && subscription.trial_ends_at && new Date(subscription.trial_ends_at).getTime() < Date.now())) {
+        const validTrial = subscription?.status === 'trial' && !!subscription.trial_ends_at && new Date(subscription.trial_ends_at).getTime() >= Date.now();
+        const validActive = subscription?.status === 'active' && (!subscription.expires_at || new Date(subscription.expires_at).getTime() >= Date.now());
+        if (!subscription || subscription.disabled || (!validTrial && !validActive)) {
           await supabase.auth.signOut();
           setMessage('دسترسی فروش حساب شما پایان یافته یا غیرفعال است. برای تمدید، کد فعال‌سازی را از مدیر دریافت کنید.'); return;
         }
