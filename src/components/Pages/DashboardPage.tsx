@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDownLeft,
   ArrowUpRight,
   Calendar,
+  CalendarClock,
   CreditCard,
   FileBarChart2,
   Handshake,
@@ -19,19 +21,21 @@ import {
 } from 'lucide-react';
 import { AppState, PageId, ReportPeriod } from '../../types';
 import {
-  ARTISTIC_TIRE_PHOTOS,
+  getAllVisiblePhotos,
+  getDisplayPhotoSrc,
   getResolvedPhotoMeta,
   SHOP_BANNER_POSTER,
-  TIRE_PHOTO_GALLERY,
 } from '../../data/tireCatalog';
 import {
   formatDate,
   formatMoney,
   formatNumber,
+  getDueStatus,
   getPersianWeekDays,
   getWeekRangeLabel,
   isInPeriod,
 } from '../../utils/format';
+import { getTranslations } from '../../i18n/translations';
 import { APP_IMAGES } from '../../assets';
 import { ImageWithFallback } from '../ImageWithFallback';
 import { SummaryDonutChart, WeeklyBarChart } from '../Charts';
@@ -52,7 +56,40 @@ const PERIOD_LABELS: Record<ReportPeriod, string> = {
 
 export function DashboardPage({ state, onNavigate, onOpenPhotos }: DashboardPageProps) {
   const [period, setPeriod] = useState<ReportPeriod>('week');
-  const { currency, dateSystem, appName, subtitle } = state.settings;
+  const { currency, dateSystem, appName, subtitle, exchangeRates, language } = state.settings;
+  const tr = getTranslations(language || 'fa');
+  const lowThreshold = state.settings.lowStockThreshold ?? 3;
+  const lowStockItems = useMemo(
+    () => state.inventory.filter((i) => i.pairs <= lowThreshold),
+    [state.inventory, lowThreshold]
+  );
+  const dueDebts = useMemo(
+    () =>
+      state.debts.filter((d) => {
+        const st = getDueStatus(d.dueDate);
+        return st.state === 'overdue' || st.state === 'soon';
+      }),
+    [state.debts]
+  );
+  const dueReceivables = useMemo(
+    () =>
+      state.receivables.filter((r) => {
+        const st = getDueStatus(r.dueDate);
+        return st.state === 'overdue' || st.state === 'soon';
+      }),
+    [state.receivables]
+  );
+  const visiblePhotos = useMemo(
+    () => getAllVisiblePhotos(state.customPhotos, state.hiddenPhotoIds),
+    [state.customPhotos, state.hiddenPhotoIds]
+  );
+  const featuredStrip = useMemo(() => {
+    const art = visiblePhotos.filter((p) => Boolean(p.artSrc));
+    const custom = visiblePhotos.filter((p) => Boolean(p.isCustom));
+    return [...custom, ...art, ...visiblePhotos].filter(
+      (p, idx, arr) => arr.findIndex((x) => x.id === p.id) === idx
+    ).slice(0, 6);
+  }, [visiblePhotos]);
 
   const filteredTx = useMemo(
     () => state.transactions.filter((t) => isInPeriod(t.date, period, dateSystem)),
@@ -307,6 +344,47 @@ export function DashboardPage({ state, onNavigate, onOpenPhotos }: DashboardPage
         </div>
       </section>
 
+      {/* Low Stock & Due Date Smart Alerts */}
+      {(lowStockItems.length > 0 || dueDebts.length > 0 || dueReceivables.length > 0) && (
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {lowStockItems.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigate('inventory')}
+              className="rounded-2xl bg-amber-50/95 border border-amber-300 px-4 py-3 text-right flex items-start gap-3 hover:bg-amber-100 transition-colors cursor-pointer"
+            >
+              <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-amber-950">
+                  {tr.common.lowStockAlert} ({lowStockItems.length} قلم)
+                </p>
+                <p className="text-[11px] font-semibold text-amber-900 truncate mt-0.5">
+                  {lowStockItems.map((i) => `${i.brand} (${i.pairs} جفت)`).join(' · ')}
+                </p>
+              </div>
+            </button>
+          )}
+          {(dueDebts.length > 0 || dueReceivables.length > 0) && (
+            <button
+              type="button"
+              onClick={() => onNavigate(dueReceivables.length > 0 ? 'receivables' : 'debts')}
+              className="rounded-2xl bg-rose-50/95 border border-rose-300 px-4 py-3 text-right flex items-start gap-3 hover:bg-rose-100 transition-colors cursor-pointer"
+            >
+              <CalendarClock className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-rose-950">
+                  {tr.common.dueAlert}
+                </p>
+                <p className="text-[11px] font-semibold text-rose-900 truncate mt-0.5">
+                  {dueReceivables.length > 0 ? `${dueReceivables.length} طلب سررسیددار ` : ''}
+                  {dueDebts.length > 0 ? `${dueDebts.length} بدهی سررسیددار` : ''}
+                </p>
+              </div>
+            </button>
+          )}
+        </section>
+      )}
+
       {/* Quick Action Grid */}
       <section className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
         {quickActions.map((act) => {
@@ -458,12 +536,12 @@ export function DashboardPage({ state, onNavigate, onOpenPhotos }: DashboardPage
             className="h-9 px-3 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-300/40 text-cyan-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
           >
             <Images className="w-4 h-4" />
-            مشاهده همه ({TIRE_PHOTO_GALLERY.length})
+            مشاهده همه ({visiblePhotos.length})
           </button>
         </div>
 
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
-          {ARTISTIC_TIRE_PHOTOS.map((photo) => {
+          {featuredStrip.map((photo) => {
             const meta = getResolvedPhotoMeta(photo, state.photoMeta);
             return (
               <button
@@ -474,7 +552,7 @@ export function DashboardPage({ state, onNavigate, onOpenPhotos }: DashboardPage
                 title={`${meta.brand} — کلیک برای مشاهده همه عکس‌ها`}
               >
                 <ImageWithFallback
-                  src={photo.artSrc!}
+                  src={getDisplayPhotoSrc(photo, true)}
                   alt={meta.label}
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                 />

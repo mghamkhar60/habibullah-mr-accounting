@@ -15,8 +15,16 @@ export function Modal({ open, title, onClose, children, maxWidth = 'max-w-lg' }:
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
+    const onBack = (e: Event) => {
+      e.preventDefault();
+      onClose();
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('mr-back-intercept', onBack);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('mr-back-intercept', onBack);
+    };
   }, [open, onClose]);
 
   if (!open) return null;

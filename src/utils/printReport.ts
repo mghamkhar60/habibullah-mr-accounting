@@ -1,6 +1,8 @@
 import {
   AppState,
+  CustomerRecord,
   DebtItem,
+  FontFamilyId,
   PaperSizeId,
   PurchaseRecord,
   ReceiptData,
@@ -26,7 +28,55 @@ function esc(val: string | number | undefined): string {
     .replace(/'/g, '&#39;');
 }
 
-function printHtmlDocument(html: string): void {
+const PRINT_FONT_LINKS =
+  '<link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Aref+Ruqaa:wght@400;700&family=Lalezar&family=Noto+Naskh+Arabic:wght@400;600;700&family=Noto+Nastaliq+Urdu:wght@400;700&family=Vazirmatn:wght@400;600;700;800&display=swap" rel="stylesheet" />';
+
+function getPrintFontCss(font: FontFamilyId): string {
+  switch (font) {
+    case 'thuluth':
+      return '"Aref Ruqaa", "B Thuluth", "Amiri", "Vazirmatn", serif';
+    case 'naskh':
+      return '"Noto Naskh Arabic", "B Naskh", "Amiri", "Vazirmatn", serif';
+    case 'nastaliq':
+      return '"Noto Nastaliq Urdu", "IranNastaliq", "Amiri", serif';
+    case 'nazanin':
+      return '"B Nazanin", "Amiri", "Noto Naskh Arabic", "Vazirmatn", serif';
+    case 'titr':
+      return '"B Titr", "Lalezar", "Vazirmatn", sans-serif';
+    case 'tahoma':
+      return 'Tahoma, "Vazirmatn", Arial, sans-serif';
+    case 'system':
+      return 'system-ui, -apple-system, "Segoe UI", "Vazirmatn", sans-serif';
+    default:
+      return '"Vazirmatn", Tahoma, Arial, sans-serif';
+  }
+}
+
+export interface PrintableDocument {
+  title: string;
+  html: string;
+  paperSize: PaperSizeId;
+  filename: string;
+}
+
+type PreviewHandler = (doc: PrintableDocument) => void;
+let previewHandler: PreviewHandler | null = null;
+
+export function setReportPreviewHandler(handler: PreviewHandler | null): void {
+  previewHandler = handler;
+}
+
+function printHtmlDocument(
+  html: string,
+  title = 'گزارش مالی',
+  paperSize: PaperSizeId = 'a4',
+  filename = `mr-report-${getTodayISO()}.html`
+): void {
+  if (previewHandler) {
+    previewHandler({ title, html, paperSize, filename });
+    return;
+  }
+
   const iframe = document.createElement('iframe');
   iframe.style.position = 'fixed';
   iframe.style.right = '0';
@@ -56,11 +106,10 @@ function printHtmlDocument(html: string): void {
         if (iframe.parentNode) {
           iframe.parentNode.removeChild(iframe);
         }
-      }, 1500);
+      }, 2000);
     }
   };
 
-  // Allow fonts/layout to settle before calling print
   if (doc.readyState === 'complete') {
     window.setTimeout(trigger, 280);
   } else {
@@ -76,13 +125,26 @@ function buildReportShell(
   bodyHtml: string,
   paperSize: PaperSizeId
 ): string {
-  const isThermal = paperSize === 'thermal58';
+  const { print, fontFamily } = state.settings;
+  const isThermal = paperSize === 'thermal58' || paperSize === 'thermal80';
+  const pageSizeCss =
+    paperSize === 'thermal58' ? '58mm auto' : paperSize === 'thermal80' ? '80mm auto' : 'A4 portrait';
+  const marginMm = typeof print.marginMm === 'number' ? Math.max(0, Math.min(25, print.marginMm)) : 2;
+  const scaleFactor = print.fontScale === 'sm' ? 0.9 : print.fontScale === 'lg' ? 1.14 : 1;
+  const baseFontPx = (isThermal ? 10 : 12) * scaleFactor;
   const printDate = formatDate(getTodayISO(), state.settings.dateSystem);
-  const shopName = state.settings.appName;
-  const shopSub = state.settings.subtitle;
-  const shopAddress = state.settings.print.showShopAddress ? state.profile.shopAddress : '';
-  const shopPhone = state.profile.phone;
-  const footerNote = state.settings.print.showFooterNote ? state.settings.print.footerNote : '';
+  const shopName = (print.headerTitle || '').trim() || state.settings.appName;
+  const shopSub = (print.headerSubtitle || '').trim() || state.settings.subtitle;
+  const shopAddress = print.showShopAddress
+    ? (print.customAddress || '').trim() || state.profile.shopAddress
+    : '';
+  const shopPhone = print.showShopPhone !== false
+    ? (print.headerPhone || '').trim() || state.profile.phone
+    : '';
+  const shopWhatsapp = print.showWhatsapp !== false
+    ? (print.headerWhatsapp || '').trim() || state.profile.whatsapp || ''
+    : '';
+  const footerNote = print.showFooterNote ? print.footerNote : '';
 
   const cardsHtml = summaryCards
     .map((c) => {
@@ -103,22 +165,22 @@ function buildReportShell(
 <head>
 <meta charset="utf-8" />
 <title>${esc(title)} — ${esc(shopName)}</title>
-<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;700;800&display=swap" rel="stylesheet" />
+${PRINT_FONT_LINKS}
 <style>
   @page {
-    size: ${isThermal ? '58mm auto' : 'A4 portrait'};
-    margin: ${isThermal ? '2mm' : '12mm'};
+    size: ${pageSizeCss};
+    margin: ${isThermal ? `${marginMm}mm` : `${Math.max(6, marginMm + 8)}mm`};
   }
   * { box-sizing: border-box; }
   body {
-    font-family: "Vazirmatn", Tahoma, Arial, sans-serif;
+    font-family: ${getPrintFontCss(fontFamily)};
     direction: rtl;
     margin: 0;
-    padding: ${isThermal ? '2mm' : '0'};
+    padding: ${isThermal ? `${marginMm}mm` : '0'};
     color: #0f172a;
     background: #fff;
-    font-size: ${isThermal ? '10px' : '12px'};
-    line-height: 1.5;
+    font-size: ${baseFontPx.toFixed(1)}px;
+    line-height: 1.55;
   }
   .header {
     border-bottom: 2px solid #0e7490;
@@ -129,9 +191,10 @@ function buildReportShell(
     align-items: flex-start;
     gap: 12px;
     flex-wrap: wrap;
+    ${print.align === 'center' ? 'text-align:center;justify-content:center;' : ''}
   }
-  .title { font-size: ${isThermal ? '13px' : '18px'}; font-weight: 800; color: #062b35; margin: 0; }
-  .meta { font-size: ${isThermal ? '9px' : '11px'}; color: #475569; margin: 2px 0 0; }
+  .title { font-size: ${isThermal ? '1.3em' : '1.5em'}; font-weight: 800; color: #062b35; margin: 0; }
+  .meta { font-size: 0.9em; color: #475569; margin: 2px 0 0; }
   .kpis {
     display: grid;
     grid-template-columns: repeat(${isThermal ? '2' : Math.min(summaryCards.length, 4)}, 1fr);
@@ -144,10 +207,10 @@ function buildReportShell(
     padding: 8px 10px;
     background: #f8fafc;
   }
-  .kpi-l { display: block; font-size: ${isThermal ? '9px' : '10px'}; color: #475569; font-weight: 600; }
-  .kpi-v { display: block; font-size: ${isThermal ? '11px' : '14px'}; font-weight: 800; font-variant-numeric: tabular-nums; margin-top: 2px; }
-  h3 { font-size: ${isThermal ? '11px' : '13px'}; font-weight: 800; color: #0e7490; margin: 16px 0 6px; padding-bottom: 4px; border-bottom: 1px solid #cbd5e1; }
-  table { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: ${isThermal ? '9px' : '11px'}; }
+  .kpi-l { display: block; font-size: 0.85em; color: #475569; font-weight: 600; }
+  .kpi-v { display: block; font-size: 1.15em; font-weight: 800; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  h3 { font-size: 1.08em; font-weight: 800; color: #0e7490; margin: 16px 0 6px; padding-bottom: 4px; border-bottom: 1px solid #cbd5e1; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 0.9em; }
   th, td { border: 1px solid #cbd5e1; padding: ${isThermal ? '3px 4px' : '6px 8px'}; text-align: right; }
   th { background: #0e7490; color: #fff; font-weight: 700; }
   tbody tr:nth-child(even) { background: #f8fafc; }
@@ -161,7 +224,7 @@ function buildReportShell(
     margin-top: 18px;
     padding-top: 10px;
     border-top: 1px dashed #94a3b8;
-    font-size: ${isThermal ? '8.5px' : '10px'};
+    font-size: 0.85em;
     color: #475569;
     text-align: center;
   }
@@ -169,7 +232,7 @@ function buildReportShell(
     display: flex;
     justify-content: space-between;
     margin-top: 24px;
-    font-size: 11px;
+    font-size: 0.95em;
     color: #334155;
   }
   .sign-box { width: 30%; text-align: center; border-top: 1px solid #64748b; padding-top: 6px; }
@@ -178,18 +241,19 @@ function buildReportShell(
 <body>
   <div class="header">
     <div>
-      <h1 class="title">${esc(title)}</h1>
-      <p class="meta">${esc(shopName)}${shopSub ? ` — ${esc(shopSub)}` : ''}</p>
+      ${print.showHeaderTitle !== false ? `<h1 class="title">${esc(title)}</h1>` : ''}
+      ${print.showHeaderTitle !== false || print.showHeaderSubtitle !== false ? `<p class="meta">${esc(shopName)}${print.showHeaderSubtitle !== false && shopSub ? ` — ${esc(shopSub)}` : ''}</p>` : ''}
       ${subtitle ? `<p class="meta">${esc(subtitle)}</p>` : ''}
     </div>
-    <div style="text-align:left">
-      <p class="meta num">تاریخ گزارش: ${esc(printDate)}</p>
+    <div style="text-align:${print.align === 'center' ? 'center' : 'left'}">
+      ${print.showDate !== false ? `<p class="meta num">تاریخ گزارش: ${esc(printDate)}</p>` : ''}
       ${shopPhone ? `<p class="meta num">تماس: <span class="ltr">${esc(shopPhone)}</span></p>` : ''}
+      ${shopWhatsapp ? `<p class="meta num">واتساپ: <span class="ltr">${esc(shopWhatsapp)}</span></p>` : ''}
     </div>
   </div>
   ${summaryCards.length > 0 ? `<div class="kpis">${cardsHtml}</div>` : ''}
   ${bodyHtml}
-  ${!isThermal ? `<div class="signs"><div class="sign-box">مهر و امضای فروشنده</div><div class="sign-box">تایید حسابدار</div><div class="sign-box">مهر / امضای طرف حساب</div></div>` : ''}
+  ${!isThermal && print.showSignatures !== false ? `<div class="signs"><div class="sign-box">مهر و امضای فروشنده</div><div class="sign-box">تایید حسابدار</div><div class="sign-box">مهر / امضای طرف حساب</div></div>` : ''}
   <div class="footer">
     ${shopAddress ? `<div>${esc(shopAddress)}</div>` : ''}
     ${footerNote ? `<div style="margin-top:2px;font-weight:700">${esc(footerNote)}</div>` : ''}
@@ -209,11 +273,11 @@ function salesTableHtml(state: AppState, list: SaleRecord[]): string {
 
   const rows = list
     .map(
-      (s, i) => `<tr>
+      (s, i) => `<tr style="${s.returned ? 'opacity:0.6;text-decoration:line-through' : ''}">
         <td class="num">${i + 1}</td>
         <td class="num">${esc(formatDate(s.date, dateSystem))}</td>
-        <td><strong>${esc(s.customerName)}</strong>${s.plateNumber ? `<br/><span class="ltr" style="font-size:9px;color:#475569">${esc(s.plateNumber)}</span>` : ''}</td>
-        <td>${esc(s.brand)} <span class="ltr">${esc(s.size)}</span></td>
+        <td><strong>${esc(s.customerName)}</strong>${s.returned ? ' <span class="red">(مرجوعی)</span>' : ''}${s.plateNumber ? `<br/><span class="ltr" style="font-size:9px;color:#475569">${esc(s.plateNumber)}</span>` : ''}</td>
+        <td>${esc(s.brand)} <span class="ltr">${esc(s.size)}</span>${s.discount ? `<br/><span style="font-size:9px;color:#0369a1">تخفیف: ${formatNumber(s.discount)}</span>` : ''}</td>
         <td class="num">${formatNumber(s.pairs)}</td>
         <td class="num">${formatNumber(s.pricePerPair)}</td>
         <td class="num"><strong>${formatNumber(s.total)}</strong></td>
@@ -418,7 +482,7 @@ export function printSalesPDF(state: AppState, list: SaleRecord[] = state.sales)
     salesTableHtml(state, list),
     'a4'
   );
-  printHtmlDocument(html);
+  printHtmlDocument(html, 'گزارش کامل فروش لاستیک', 'a4', `mr-sales-${getTodayISO()}.html`);
 }
 
 export function printPurchasesPDF(state: AppState, list: PurchaseRecord[] = state.purchases): void {
@@ -439,7 +503,7 @@ export function printPurchasesPDF(state: AppState, list: PurchaseRecord[] = stat
     purchasesTableHtml(state, list),
     'a4'
   );
-  printHtmlDocument(html);
+  printHtmlDocument(html, 'گزارش کامل خرید لاستیک', 'a4', `mr-purchases-${getTodayISO()}.html`);
 }
 
 export function printDebtsPDF(state: AppState, list: DebtItem[] = state.debts): void {
@@ -456,7 +520,7 @@ export function printDebtsPDF(state: AppState, list: DebtItem[] = state.debts): 
     debtsTableHtml(state, list),
     'a4'
   );
-  printHtmlDocument(html);
+  printHtmlDocument(html, 'گزارش کامل بدهی‌ها', 'a4', `mr-debts-${getTodayISO()}.html`);
 }
 
 export function printReceivablesPDF(
@@ -476,7 +540,7 @@ export function printReceivablesPDF(
     receivablesTableHtml(state, list),
     'a4'
   );
-  printHtmlDocument(html);
+  printHtmlDocument(html, 'گزارش کامل طلب‌ها', 'a4', `mr-receivables-${getTodayISO()}.html`);
 }
 
 export function printInventoryPDF(state: AppState, list: TireItem[] = state.inventory): void {
@@ -496,7 +560,7 @@ export function printInventoryPDF(state: AppState, list: TireItem[] = state.inve
     inventoryTableHtml(state, list),
     'a4'
   );
-  printHtmlDocument(html);
+  printHtmlDocument(html, 'گزارش موجودی انبار', 'a4', `mr-inventory-${getTodayISO()}.html`);
 }
 
 export function printTransactionsPDF(
@@ -523,7 +587,53 @@ export function printTransactionsPDF(
     transactionsTableHtml(state, list),
     'a4'
   );
-  printHtmlDocument(html);
+  printHtmlDocument(html, 'گزارش کامل تراکنش‌ها', 'a4', `mr-transactions-${getTodayISO()}.html`);
+}
+
+export function printCustomerStatementPDF(
+  state: AppState,
+  customer: CustomerRecord,
+  sales: SaleRecord[],
+  receivables: ReceivableItem[]
+): void {
+  const { currency } = state.settings;
+  const activeSales = sales.filter((s) => !s.returned);
+  const totalBought = activeSales.reduce((s, x) => s + x.total, 0);
+  const totalPaid = activeSales.reduce((s, x) => s + x.paid, 0);
+  const totalReceivable = receivables.reduce((s, x) => s + x.amount, 0);
+
+  const body = `
+    <h3>مشخصات مشتری</h3>
+    <table>
+      <tbody>
+        <tr><td><strong>نام مشتری</strong></td><td>${esc(customer.name)}</td><td><strong>شماره تماس</strong></td><td class="num ltr">${esc(customer.phone)}</td></tr>
+        <tr><td><strong>پلاک موتر</strong></td><td class="num ltr">${esc(customer.plateNumber || '-')}</td><td><strong>شماره نگهبان</strong></td><td class="num ltr">${esc(customer.guardPhone || '-')}</td></tr>
+      </tbody>
+    </table>
+    <h3>فاکتورهای فروش (${formatNumber(sales.length)})</h3>
+    ${salesTableHtml(state, sales)}
+    <h3>مانده حساب و طلب‌های فعال</h3>
+    ${receivablesTableHtml(state, receivables)}
+  `;
+
+  const html = buildReportShell(
+    state,
+    `صورت‌حساب مشتری: ${customer.name}`,
+    `شماره تماس: ${customer.phone}${customer.plateNumber ? ` | پلاک: ${customer.plateNumber}` : ''}`,
+    [
+      { label: 'جمع کل خریدها', value: formatMoney(totalBought, currency), tone: 'blue' },
+      { label: 'جمع پرداختی‌ها', value: formatMoney(totalPaid, currency), tone: 'green' },
+      { label: 'مانده بدهی مشتری', value: formatMoney(totalReceivable, currency), tone: totalReceivable > 0 ? 'red' : 'green' },
+    ],
+    body,
+    'a4'
+  );
+  printHtmlDocument(
+    html,
+    `صورت‌حساب ${customer.name}`,
+    'a4',
+    `mr-customer-${customer.id}-${getTodayISO()}.html`
+  );
 }
 
 export function printFullSystemPDF(state: AppState): void {
@@ -534,8 +644,8 @@ export function printFullSystemPDF(state: AppState): void {
   const expense = state.transactions
     .filter((t) => t.type === 'expense')
     .reduce((s, t) => s + t.amount, 0);
-  const totalSales = state.sales.reduce((s, x) => s + x.total, 0);
-  const totalPurchases = state.purchases.reduce((s, x) => s + x.total, 0);
+  const totalSales = state.sales.filter((x) => !x.returned).reduce((s, x) => s + x.total, 0);
+  const totalPurchases = state.purchases.filter((x) => !x.returned).reduce((s, x) => s + x.total, 0);
   const totalDebts = state.debts.reduce((s, x) => s + x.amount, 0);
   const totalReceivables = state.receivables.reduce((s, x) => s + x.amount, 0);
   const stockValue = state.inventory.reduce((s, x) => s + x.pairs * x.purchasePrice, 0);
@@ -568,7 +678,7 @@ export function printFullSystemPDF(state: AppState): void {
     body,
     'a4'
   );
-  printHtmlDocument(html);
+  printHtmlDocument(html, 'گزارش جامع کل دفتر مالی', 'a4', `mr-full-report-${getTodayISO()}.html`);
 }
 
 export function printReceiptDocument(
@@ -576,8 +686,21 @@ export function printReceiptDocument(
   receipt: ReceiptData,
   paperSize: PaperSizeId = state.settings.print.paperSize
 ): void {
-  const { currency, dateSystem, appName, subtitle, print } = state.settings;
-  const isThermal = paperSize === 'thermal58';
+  const { currency, dateSystem, appName, subtitle, print, fontFamily } = state.settings;
+  const isThermal = paperSize === 'thermal58' || paperSize === 'thermal80';
+  const thermalMm = paperSize === 'thermal80' ? '80mm' : '58mm';
+  const thermalInnerMm = paperSize === 'thermal80' ? '74mm' : '54mm';
+  const marginMm = typeof print.marginMm === 'number' ? Math.max(0, Math.min(25, print.marginMm)) : 2;
+  const scaleFactor = print.fontScale === 'sm' ? 0.88 : print.fontScale === 'lg' ? 1.16 : 1;
+  const baseFontPx = (isThermal ? 10.5 : 13) * scaleFactor;
+  const centerAll = print.align === 'center';
+
+  const headerTitle = (print.headerTitle || '').trim() || appName;
+  const headerSubtitle = (print.headerSubtitle || '').trim() || subtitle;
+  const shopPhone = (print.headerPhone || '').trim() || state.profile.phone;
+  const shopWhatsapp = (print.headerWhatsapp || '').trim() || state.profile.whatsapp || '';
+  const shopAddress = (print.customAddress || '').trim() || state.profile.shopAddress;
+
   const title =
     receipt.kind === 'debt-payment'
       ? 'رسید پرداخت بدهی'
@@ -589,77 +712,90 @@ export function printReceiptDocument(
   const partyLabel = receipt.kind === 'debt-payment' ? 'فروشنده' : 'مشتری';
   const amountLabel = receipt.kind === 'debt-payment' ? 'مبلغ پرداختی' : 'مبلغ دریافتی';
 
+  const rowHtml = (label: string, value: string, extraClass = '') =>
+    centerAll
+      ? `<div class="center ${extraClass}"><span>${label}: </span><strong>${value}</strong></div>`
+      : `<div class="row ${extraClass}"><span>${label}:</span>${value}</div>`;
+
   const html = `<!doctype html>
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="utf-8" />
 <title>${esc(title)} #${esc(receipt.id)}</title>
-<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;700;800&display=swap" rel="stylesheet" />
+${PRINT_FONT_LINKS}
 <style>
   @page {
-    size: ${isThermal ? '58mm auto' : 'A4 portrait'};
-    margin: ${isThermal ? '1.5mm' : '18mm'};
+    size: ${isThermal ? `${thermalMm} auto` : 'A4 portrait'};
+    margin: ${isThermal ? `${marginMm}mm` : `${Math.max(8, marginMm + 10)}mm`};
   }
   * { box-sizing: border-box; }
   body {
-    font-family: "Vazirmatn", Tahoma, Arial, sans-serif;
+    font-family: ${getPrintFontCss(fontFamily)};
     direction: rtl;
     margin: 0;
-    padding: ${isThermal ? '2mm' : '0'};
+    padding: ${isThermal ? `${marginMm}mm` : '0'};
     background: #fff;
     color: #000;
-    width: ${isThermal ? '54mm' : '100%'};
-    font-size: ${isThermal ? '10.5px' : '13px'};
+    width: ${isThermal ? thermalInnerMm : '100%'};
+    font-size: ${baseFontPx.toFixed(1)}px;
     line-height: 1.55;
   }
   .box {
-    max-width: ${isThermal ? '54mm' : '520px'};
+    max-width: ${isThermal ? thermalInnerMm : '540px'};
     margin: 0 auto;
     border: ${isThermal ? 'none' : '1.5px solid #0e7490'};
     border-radius: ${isThermal ? '0' : '12px'};
     padding: ${isThermal ? '0' : '24px'};
   }
   .center { text-align: center; }
-  .shop { font-size: ${isThermal ? '13.5px' : '20px'}; font-weight: 800; margin: 0; }
-  .sub { font-size: ${isThermal ? '9.5px' : '12px'}; margin: 2px 0; color: #111; }
+  .shop { font-size: ${isThermal ? '1.3em' : '1.55em'}; font-weight: 800; margin: 0; }
+  .sub { font-size: 0.92em; margin: 2px 0; color: #111; }
   .sep { border: 0; border-top: 1px dashed #000; margin: ${isThermal ? '6px 0' : '12px 0'}; }
   .row { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; padding: ${isThermal ? '2px 0' : '5px 0'}; }
-  .row-total { font-size: ${isThermal ? '12px' : '16px'}; font-weight: 800; padding: ${isThermal ? '4px 0' : '8px 0'}; }
+  .row-total { font-size: 1.18em; font-weight: 800; padding: ${isThermal ? '4px 0' : '8px 0'}; }
   .num { font-variant-numeric: tabular-nums; }
   .ltr { direction: ltr; display: inline-block; unicode-bidi: embed; }
-  .footer { text-align: center; font-size: ${isThermal ? '8.5px' : '11px'}; margin-top: 8px; }
+  .footer { text-align: center; font-size: 0.85em; margin-top: 8px; }
+  .signs { display: flex; justify-content: space-between; margin-top: 22px; font-size: 0.88em; gap: 16px; }
+  .sign-box { flex: 1; text-align: center; border-top: 1px solid #475569; padding-top: 6px; }
 </style>
 </head>
 <body>
   <div class="box">
     <div class="center">
-      <p class="shop">${esc(appName)}</p>
-      ${subtitle ? `<p class="sub">${esc(subtitle)}</p>` : ''}
-      ${state.profile.phone ? `<p class="sub num">تماس: <span class="ltr">${esc(state.profile.phone)}</span></p>` : ''}
-      ${state.profile.whatsapp ? `<p class="sub num">واتساپ: <span class="ltr">${esc(state.profile.whatsapp)}</span></p>` : ''}
+      ${print.showHeaderTitle !== false ? `<p class="shop">${esc(headerTitle)}</p>` : ''}
+      ${print.showHeaderSubtitle !== false && headerSubtitle ? `<p class="sub">${esc(headerSubtitle)}</p>` : ''}
+      ${print.showShopPhone !== false && shopPhone ? `<p class="sub num">تماس: <span class="ltr">${esc(shopPhone)}</span></p>` : ''}
+      ${print.showWhatsapp !== false && shopWhatsapp ? `<p class="sub num">واتساپ: <span class="ltr">${esc(shopWhatsapp)}</span></p>` : ''}
     </div>
     <hr class="sep" />
-    <div class="center" style="font-weight:800;font-size:${isThermal ? '11.5px' : '15px'}">${esc(title)}</div>
-    <div class="row"><span>شماره رسید:</span><strong class="num ltr">${esc(receipt.id)}</strong></div>
-    <div class="row"><span>تاریخ:</span><strong class="num">${esc(formattedDate)}</strong></div>
+    <div class="center" style="font-weight:800;font-size:1.12em">${esc(title)}</div>
+    ${print.showReceiptId !== false ? rowHtml('شماره رسید', `<strong class="num ltr">${esc(receipt.id)}</strong>`) : ''}
+    ${print.showDate !== false ? rowHtml('تاریخ', `<strong class="num">${esc(formattedDate)}</strong>`) : ''}
     <hr class="sep" />
-    <div class="row"><span>${esc(partyLabel)}:</span><strong>${esc(receipt.partyName)}</strong></div>
-    ${receipt.phone ? `<div class="row"><span>شماره تماس:</span><span class="num ltr">${esc(receipt.phone)}</span></div>` : ''}
-    ${receipt.plateNumber ? `<div class="row"><span>پلاک موتر:</span><span class="num ltr">${esc(receipt.plateNumber)}</span></div>` : ''}
-    ${receipt.itemsSummary ? `<div class="row"><span>کالا:</span><strong>${esc(receipt.itemsSummary)}</strong></div>` : ''}
-    <div class="row"><span>بابت:</span><span>${esc(receipt.reason)}</span></div>
+    ${rowHtml(esc(partyLabel), `<strong>${esc(receipt.partyName)}</strong>`)}
+    ${print.showCustomerPhone !== false && receipt.phone ? rowHtml('شماره تماس', `<span class="num ltr">${esc(receipt.phone)}</span>`) : ''}
+    ${print.showPlateNumber !== false && receipt.plateNumber ? rowHtml('پلاک موتر', `<span class="num ltr">${esc(receipt.plateNumber)}</span>`) : ''}
+    ${print.showItemsSummary !== false && receipt.itemsSummary ? rowHtml('کالا', `<strong>${esc(receipt.itemsSummary)}</strong>`) : ''}
+    ${print.showReason !== false && receipt.reason ? rowHtml('بابت', `<span>${esc(receipt.reason)}</span>`) : ''}
     <hr class="sep" />
-    ${typeof receipt.totalAmount === 'number' ? `<div class="row"><span>جمع کل فاکتور:</span><strong class="num">${esc(formatMoney(receipt.totalAmount, currency))}</strong></div>` : ''}
-    <div class="row row-total"><span>${esc(amountLabel)}:</span><strong class="num">${esc(formatMoney(receipt.amount, currency))}</strong></div>
-    ${typeof receipt.remainingAmount === 'number' && receipt.remainingAmount > 0 ? `<div class="row" style="font-weight:800"><span>مانده حساب:</span><strong class="num">${esc(formatMoney(receipt.remainingAmount, currency))}</strong></div>` : `<div class="center" style="font-size:${isThermal ? '9.5px' : '11px'};font-weight:700">✓ تسویه کامل</div>`}
+    ${print.showTotalAmount !== false && typeof receipt.totalAmount === 'number' ? rowHtml('جمع کل فاکتور', `<strong class="num">${esc(formatMoney(receipt.totalAmount, currency))}</strong>`) : ''}
+    ${rowHtml(esc(amountLabel), `<strong class="num">${esc(formatMoney(receipt.amount, currency))}</strong>`, 'row-total')}
+    ${print.showRemaining !== false ? (typeof receipt.remainingAmount === 'number' && receipt.remainingAmount > 0 ? rowHtml('مانده حساب', `<strong class="num">${esc(formatMoney(receipt.remainingAmount, currency))}</strong>`) : `<div class="center" style="font-size:0.92em;font-weight:700">✓ تسویه کامل</div>`) : ''}
+    ${!isThermal && print.showSignatures !== false ? `<div class="signs"><div class="sign-box">مهر و امضای فروشنده</div><div class="sign-box">امضای ${esc(partyLabel)}</div></div>` : ''}
     <hr class="sep" />
     <div class="footer">
-      ${print.showShopAddress && state.profile.shopAddress ? `<div>${esc(state.profile.shopAddress)}</div>` : ''}
+      ${print.showShopAddress && shopAddress ? `<div>${esc(shopAddress)}</div>` : ''}
       ${print.showFooterNote && print.footerNote ? `<div style="margin-top:3px;font-weight:700">${esc(print.footerNote)}</div>` : ''}
     </div>
   </div>
 </body>
 </html>`;
 
-  printHtmlDocument(html);
+  printHtmlDocument(
+    html,
+    `${title} #${receipt.id}`,
+    paperSize,
+    `mr-receipt-${receipt.id}-${getTodayISO()}.html`
+  );
 }

@@ -6,14 +6,22 @@ import {
   FileDown,
   Printer,
   Smartphone,
+  UserPlus,
 } from 'lucide-react';
 import { AppState, PageId } from '../../types';
 import { formatDate, formatMoney } from '../../utils/format';
 import { printReceiptDocument } from '../../utils/printReport';
+import { saveContactToPhone } from '../../utils/contacts';
 import {
   getConnectedPrinterName,
+  isBluetoothSupported,
+  isNativeBluetoothAvailable,
   printReceiptBluetooth,
+  printReceiptNativeBluetooth,
+  printReceiptRawBt,
+  renderReceiptToPngDataUrl,
 } from '../../utils/bluetoothPrinter';
+import { isCapacitorNative, saveNativeDataUrlAndShare } from '../../utils/nativeBridge';
 
 interface ReceiptPageProps {
   state: AppState;
@@ -68,6 +76,52 @@ export function ReceiptPage({ state, onNavigate, onNotify }: ReceiptPageProps) {
   };
 
   const handleBluetoothPrint = async () => {
+    const method = state.settings.print.bluetoothMethod || 'auto';
+    const hasNativeAddress = Boolean(state.settings.print.bluetoothPrinterAddress);
+    const useNative =
+      method === 'native' ||
+      (method === 'auto' && isNativeBluetoothAvailable() && hasNativeAddress);
+
+    if (useNative) {
+      setBtBusy(true);
+      setBtMsg('');
+      try {
+        await printReceiptNativeBluetooth(
+          state,
+          receipt,
+          state.settings.print.bluetoothPrinterAddress
+        );
+        setBtMsg(
+          `رسید مستقیماً به چاپگر «${state.settings.print.bluetoothPrinterName || 'بلوتوث'}» ارسال و چاپ شد ✓`
+        );
+        onNotify('چاپ مستقیم بلوتوثی انجام شد');
+        return;
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'خطا در اتصال مستقیم بلوتوث. مطمئن شوید چاپگر روشن و با گوشی Pair است.';
+        setBtMsg(msg);
+        return;
+      } finally {
+        setBtBusy(false);
+      }
+    }
+
+    if (
+      method === 'rawbt' ||
+      (method === 'auto' && (isCapacitorNative() || !isBluetoothSupported()))
+    ) {
+      const ok = printReceiptRawBt(state, receipt);
+      if (ok) {
+        setBtMsg('رسید به اپ چاپگر بلوتوث (RawBT) ارسال شد. در صورت نصب نبودن اپ RawBT، از دکمه «عکس رسید» استفاده کنید.');
+        onNotify('رسید برای چاپ بلوتوث ارسال شد');
+      } else {
+        setBtMsg('امکان ارسال به RawBT وجود نداشت.');
+      }
+      return;
+    }
+
     setBtBusy(true);
     setBtMsg('');
     try {
@@ -83,6 +137,32 @@ export function ReceiptPage({ state, onNavigate, onNotify }: ReceiptPageProps) {
     } finally {
       setBtBusy(false);
     }
+  };
+
+  const handleShareImage = async () => {
+    const dataUrl = renderReceiptToPngDataUrl(state, receipt);
+    if (isCapacitorNative()) {
+      const res = await saveNativeDataUrlAndShare({
+        title: `رسید ${receipt.id}`,
+        text: `${title} — ${receipt.partyName}`,
+        dataUrl,
+        filename: `mr-receipt-${receipt.id}.png`,
+      });
+      if (res.ok) {
+        onNotify('تصویر رسید برای چاپ یا ارسال در واتساپ آماده شد');
+        return;
+      }
+    }
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `mr-receipt-${receipt.id}.png`;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    window.setTimeout(() => {
+      if (a.parentNode) a.parentNode.removeChild(a);
+    }, 500);
+    onNotify('تصویر رسید دانلود شد (می‌توانید با اپ چاپگر بلوتوث چاپ کنید)');
   };
 
   const btName = getConnectedPrinterName();
@@ -112,11 +192,36 @@ export function ReceiptPage({ state, onNavigate, onNotify }: ReceiptPageProps) {
           </div>
 
           {receipt.phone && (
-            <div className="flex items-center justify-between gap-4 py-2.5 px-4 rounded-xl bg-white/75 border border-black/8">
+            <div className="flex items-center justify-between gap-3 py-2.5 px-4 rounded-xl bg-white/75 border border-black/8">
               <span className="text-sm font-medium text-[var(--text-secondary)]">شماره تماس</span>
-              <span className="text-sm font-bold text-[var(--text-primary)] tabular-nums" dir="ltr">
-                {receipt.phone}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-bold text-[var(--text-primary)] tabular-nums" dir="ltr">
+                  {receipt.phone}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const res = saveContactToPhone(
+                      {
+                        name: receipt.partyName,
+                        phone: receipt.phone || '',
+                        plateNumber: receipt.plateNumber,
+                      },
+                      appName
+                    );
+                    onNotify(
+                      res.ok
+                        ? `مخاطب «${receipt.partyName}» برای ذخیره در گوشی دانلود شد`
+                        : 'شماره تماس معتبر نیست'
+                    );
+                  }}
+                  className="h-7 px-2 rounded-lg bg-cyan-100 hover:bg-cyan-200 text-cyan-900 text-[11px] font-bold inline-flex items-center gap-1 no-print cursor-pointer"
+                  title="ذخیره در گوشی"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  ذخیره
+                </button>
+              </div>
             </div>
           )}
 
@@ -188,8 +293,8 @@ export function ReceiptPage({ state, onNavigate, onNotify }: ReceiptPageProps) {
           )}
         </div>
 
-        {/* Print & PDF Action Buttons: 6cm Thermal / A4 PDF / Direct Bluetooth */}
-        <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-2.5 no-print">
+        {/* Print & PDF Action Buttons: 6cm Thermal / A4 PDF / Direct Bluetooth / Share Image */}
+        <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-2.5 no-print">
           <button
             type="button"
             onClick={handlePrint6cm}
@@ -213,7 +318,23 @@ export function ReceiptPage({ state, onNavigate, onNotify }: ReceiptPageProps) {
             className="btn-success h-12 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
           >
             <Bluetooth className="w-4 h-4" />
-            {btBusy ? 'در حال ارسال...' : btName ? 'چاپ بلوتوث' : 'ارسال به بلوتوث'}
+            {btBusy
+              ? 'در حال ارسال...'
+              : isNativeBluetoothAvailable() && state.settings.print.bluetoothPrinterAddress
+              ? `چاپ مستقیم (${state.settings.print.bluetoothPrinterName || 'بلوتوث'})`
+              : isCapacitorNative() || !isBluetoothSupported()
+              ? 'چاپ بلوتوث (RawBT)'
+              : btName
+              ? 'چاپ بلوتوث'
+              : 'ارسال به بلوتوث'}
+          </button>
+          <button
+            type="button"
+            onClick={handleShareImage}
+            className="h-12 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Printer className="w-4 h-4" />
+            عکس رسید (برای اپ چاپ / واتساپ)
           </button>
         </div>
 

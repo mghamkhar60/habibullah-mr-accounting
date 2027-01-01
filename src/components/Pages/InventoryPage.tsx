@@ -1,12 +1,12 @@
 import { FormEvent, useMemo, useState } from 'react';
-import { FileDown, Images, Pencil, Plus, Search, Trash2, Warehouse } from 'lucide-react';
+import { AlertTriangle, FileDown, Images, Pencil, Plus, Search, Trash2, Warehouse } from 'lucide-react';
 import { AppState, TireItem } from '../../types';
 import {
   findCatalogPhotoBySrc,
   findTirePhoto,
+  getAllVisiblePhotos,
   getDisplayPhotoSrc,
   getResolvedPhotoMeta,
-  TIRE_PHOTO_GALLERY,
 } from '../../data/tireCatalog';
 import {
   formatMoney,
@@ -35,7 +35,12 @@ export function InventoryPage({
   onDeleteTire,
   onOpenPhotos,
 }: InventoryPageProps) {
-  const { currency } = state.settings;
+  const { currency, exchangeRates } = state.settings;
+  const lowThreshold = state.settings.lowStockThreshold ?? 3;
+  const visiblePhotos = useMemo(
+    () => getAllVisiblePhotos(state.customPhotos, state.hiddenPhotoIds),
+    [state.customPhotos, state.hiddenPhotoIds]
+  );
   const [tab, setTab] = useState<InventoryTab>('all');
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<TireItem | null>(null);
@@ -88,6 +93,10 @@ export function InventoryPage({
 
   const totalValue = state.inventory.reduce((s, i) => s + i.pairs * i.purchasePrice, 0);
   const totalPairs = state.inventory.reduce((s, i) => s + i.pairs, 0);
+  const lowStockItems = useMemo(
+    () => state.inventory.filter((i) => i.pairs <= lowThreshold),
+    [state.inventory, lowThreshold]
+  );
 
   const openNew = () => {
     setIsNew(true);
@@ -139,7 +148,9 @@ export function InventoryPage({
         purchasePrice: parseNumericInput(purchaseStr),
         salePrice: parseNumericInput(saleStr),
         note: note.trim(),
-        image: image || findTirePhoto(brand, size, state.photoMeta),
+        image:
+          image ||
+          findTirePhoto(brand, size, state.photoMeta, state.customPhotos, state.hiddenPhotoIds),
       },
       isNew
     );
@@ -162,7 +173,7 @@ export function InventoryPage({
             className="h-11 px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-sm font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
           >
             <Images className="w-4 h-4" />
-            بخش عکس‌ها ({TIRE_PHOTO_GALLERY.length})
+            بخش عکس‌ها ({visiblePhotos.length})
           </button>
           <button
             type="button"
@@ -182,6 +193,21 @@ export function InventoryPage({
           </button>
         </div>
       </div>
+
+      {/* Low Stock Alert Banner */}
+      {lowStockItems.length > 0 && (
+        <div className="rounded-2xl bg-amber-100/95 border border-amber-300 px-4 py-3 flex items-start gap-2.5 text-amber-950 shadow-sm">
+          <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+          <div className="min-w-0 text-xs leading-relaxed">
+            <p className="font-extrabold">
+              هشدار کمبود موجودی ({lowStockItems.length} مدل زیر {lowThreshold} جفت):
+            </p>
+            <p className="font-semibold text-amber-900 mt-0.5">
+              {lowStockItems.map((i) => `${i.brand} ${i.size} (${i.pairs} جفت)`).join(' · ')}
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Tabs matching mockup: همه / برندها / سایزها */}
       <div className="flex flex-col sm:flex-row gap-3">
@@ -218,7 +244,7 @@ export function InventoryPage({
             </div>
           ) : (
             filtered.map((item) => {
-              const isLow = item.pairs <= 5;
+              const isLow = item.pairs <= lowThreshold;
               return (
                 <div
                   key={item.id}
@@ -229,9 +255,19 @@ export function InventoryPage({
                     onClick={() => {
                       const imgSrc =
                         item.image ||
-                        findTirePhoto(item.brand, item.size, state.photoMeta) ||
+                        findTirePhoto(
+                          item.brand,
+                          item.size,
+                          state.photoMeta,
+                          state.customPhotos,
+                          state.hiddenPhotoIds
+                        ) ||
                         APP_IMAGES.tireStudio;
-                      const catPhoto = findCatalogPhotoBySrc(imgSrc);
+                      const catPhoto = findCatalogPhotoBySrc(
+                        imgSrc,
+                        state.customPhotos,
+                        state.hiddenPhotoIds
+                      );
                       onOpenPhotos(catPhoto?.id);
                     }}
                     className="w-20 h-20 rounded-xl overflow-hidden bg-[#062b35] border border-black/15 hover:ring-2 hover:ring-cyan-400 transition-all shrink-0 cursor-pointer"
@@ -240,7 +276,13 @@ export function InventoryPage({
                     <ImageWithFallback
                       src={
                         item.image ||
-                        findTirePhoto(item.brand, item.size, state.photoMeta) ||
+                        findTirePhoto(
+                          item.brand,
+                          item.size,
+                          state.photoMeta,
+                          state.customPhotos,
+                          state.hiddenPhotoIds
+                        ) ||
                         APP_IMAGES.tireStudio
                       }
                       alt={`${item.brand} ${item.size}`}
@@ -266,8 +308,8 @@ export function InventoryPage({
                       {formatNumber(item.pairs)} جفت {isLow ? '(رو به اتمام)' : ''}
                     </p>
                     <p className="text-[11px] text-[var(--text-muted)] tabular-nums mt-0.5 truncate">
-                      خرید: {formatMoney(item.purchasePrice, currency)} · فروش:{' '}
-                      {formatMoney(item.salePrice, currency)}
+                      خرید: {formatMoney(item.purchasePrice, currency, exchangeRates)} · فروش:{' '}
+                      {formatMoney(item.salePrice, currency, exchangeRates)}
                     </p>
                   </div>
 
@@ -302,9 +344,19 @@ export function InventoryPage({
             const brandItem = filtered.find((i) => i.brand === bName);
             const brandImg =
               brandItem?.image ||
-              findTirePhoto(bName, info.sizes[0] || '', state.photoMeta) ||
+              findTirePhoto(
+                bName,
+                info.sizes[0] || '',
+                state.photoMeta,
+                state.customPhotos,
+                state.hiddenPhotoIds
+              ) ||
               APP_IMAGES.tireStudio;
-            const catPhoto = findCatalogPhotoBySrc(brandImg);
+            const catPhoto = findCatalogPhotoBySrc(
+              brandImg,
+              state.customPhotos,
+              state.hiddenPhotoIds
+            );
             return (
               <div
                 key={bName}
@@ -480,12 +532,18 @@ export function InventoryPage({
               انتخاب عکس لاستیک از گالری فروشگاه
             </label>
             <div className="grid grid-cols-5 sm:grid-cols-6 gap-2 max-h-40 overflow-y-auto p-1 rounded-xl bg-black/5">
-              {TIRE_PHOTO_GALLERY.map((photo) => {
+              {visiblePhotos.map((photo) => {
                 const displaySrc = getDisplayPhotoSrc(photo, true);
                 const meta = getResolvedPhotoMeta(photo, state.photoMeta);
                 const active =
-                  (image || findTirePhoto(brand, size, state.photoMeta)) === displaySrc ||
-                  image === photo.src;
+                  (image ||
+                    findTirePhoto(
+                      brand,
+                      size,
+                      state.photoMeta,
+                      state.customPhotos,
+                      state.hiddenPhotoIds
+                    )) === displaySrc || image === photo.src;
                 return (
                   <button
                     key={photo.id}

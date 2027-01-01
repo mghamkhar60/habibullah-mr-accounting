@@ -1,14 +1,27 @@
 import { FormEvent, useMemo, useState } from 'react';
-import { Banknote, FileDown, Handshake, Plus, Trash2, UserRound } from 'lucide-react';
+import {
+  Banknote,
+  CalendarClock,
+  FileDown,
+  Handshake,
+  MessageCircle,
+  Plus,
+  Trash2,
+  UserPlus,
+  UserRound,
+} from 'lucide-react';
 import { AppState, ReceivableItem } from '../../types';
 import {
   formatDate,
   formatMoney,
   getCurrencyLabel,
+  getDueStatus,
   getTodayISO,
   parseNumericInput,
+  toWhatsappReminderUrl,
 } from '../../utils/format';
 import { printReceivablesPDF } from '../../utils/printReport';
+import { saveAllContactsToPhone, saveContactToPhone } from '../../utils/contacts';
 import { Modal } from '../Modal';
 import { ShamsiDateInput } from '../ShamsiDateInput';
 import { getCustomerSuggestions, PartyAutocomplete } from '../PartyAutocomplete';
@@ -21,9 +34,11 @@ interface ReceivablesPageProps {
     phone: string,
     plateNumber: string,
     amount: number,
-    description: string
+    description: string,
+    dueDate?: string
   ) => void;
   onDeleteReceivable: (receivableId: string) => void;
+  onNotify: (msg: string) => void;
 }
 
 export function ReceivablesPage({
@@ -31,6 +46,7 @@ export function ReceivablesPage({
   onCollect,
   onAddReceivable,
   onDeleteReceivable,
+  onNotify,
 }: ReceivablesPageProps) {
   const { currency, dateSystem } = state.settings;
   const totalReceivables = state.receivables.reduce((s, r) => s + r.amount, 0);
@@ -48,6 +64,7 @@ export function ReceivablesPage({
   const [newPlate, setNewPlate] = useState('');
   const [newAmountStr, setNewAmountStr] = useState('');
   const [newDesc, setNewDesc] = useState('');
+  const [newDueDate, setNewDueDate] = useState('');
   const [addError, setAddError] = useState('');
 
   const [deleteTarget, setDeleteTarget] = useState<ReceivableItem | null>(null);
@@ -93,13 +110,15 @@ export function ReceivablesPage({
       newPhone.trim(),
       newPlate.trim(),
       amt,
-      newDesc.trim() || 'ثبت طلب از مشتری'
+      newDesc.trim() || 'ثبت طلب از مشتری',
+      newDueDate || undefined
     );
     setNewName('');
     setNewPhone('');
     setNewPlate('');
     setNewAmountStr('');
     setNewDesc('');
+    setNewDueDate('');
     setShowAdd(false);
   };
 
@@ -112,7 +131,23 @@ export function ReceivablesPage({
             مشتریانی که حساب باز یا خرید نسیه نزد فروشگاه دارند
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const res = saveAllContactsToPhone(state);
+              onNotify(
+                res.count > 0
+                  ? `فایل ${res.count} مخاطب ساخته شد — باز کنید تا در گوشی ذخیره شود`
+                  : 'هنوز شماره تماسی ثبت نشده است'
+              );
+            }}
+            className="h-11 px-3 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-sm font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            title="ذخیره همه شماره‌ها در گوشی"
+          >
+            <UserPlus className="w-4 h-4" />
+            ذخیره شماره‌ها
+          </button>
           <button
             type="button"
             onClick={() => printReceivablesPDF(state)}
@@ -138,10 +173,30 @@ export function ReceivablesPage({
         </div>
       ) : (
         <div className="space-y-3">
-          {state.receivables.map((rec) => (
+          {state.receivables.map((rec) => {
+            const dueStatus = rec.dueDate ? getDueStatus(rec.dueDate).state : null;
+            const waUrl = rec.phone
+              ? toWhatsappReminderUrl(
+                  rec.phone,
+                  `سلام ${rec.customerName} عزیز، یادآوری دوستانه از طرف ${state.settings.appName}: مانده حساب شما ${formatMoney(
+                    rec.amount,
+                    currency,
+                    state.settings.exchangeRates
+                  )}${
+                    rec.dueDate ? ` (سررسید: ${formatDate(rec.dueDate, dateSystem)})` : ''
+                  } می‌باشد. سپاس از همکاری شما.`
+                )
+              : '';
+            return (
             <div
               key={rec.id}
-              className="glass-panel rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-4"
+              className={`glass-panel rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-4 ${
+                dueStatus === 'overdue'
+                  ? 'border border-rose-400/70'
+                  : dueStatus === 'soon'
+                  ? 'border border-amber-400/70'
+                  : ''
+              }`}
             >
               <div className="flex items-center gap-3.5 min-w-0">
                 <div className="w-12 h-12 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0">
@@ -161,14 +216,73 @@ export function ReceivablesPage({
                       {rec.description}
                     </p>
                   )}
+                  {rec.dueDate && (
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${
+                          dueStatus === 'overdue'
+                            ? 'bg-rose-100 text-rose-700'
+                            : dueStatus === 'soon'
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-sky-100 text-sky-800'
+                        }`}
+                      >
+                        <CalendarClock className="w-3 h-3" />
+                        {dueStatus === 'overdue'
+                          ? 'سررسید گذشته'
+                          : dueStatus === 'soon'
+                          ? 'نزدیک به سررسید'
+                          : 'سررسید'}: {formatDate(rec.dueDate, dateSystem)}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
 
               <div className="flex flex-col items-end gap-2 shrink-0">
                 <span className="text-base sm:text-lg font-extrabold text-rose-700 tabular-nums whitespace-nowrap">
-                  {formatMoney(rec.amount, currency)}
+                  {formatMoney(rec.amount, currency, state.settings.exchangeRates)}
                 </span>
                 <div className="flex items-center gap-1.5">
+                  {waUrl && (
+                    <a
+                      href={waUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="h-9 px-2.5 rounded-lg bg-green-600 hover:bg-green-700 text-white text-[11px] font-bold flex items-center gap-1 whitespace-nowrap"
+                      title="ارسال یادآوری واتساپ"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      یادآوری
+                    </a>
+                  )}
+                  {(rec.phone || rec.guardPhone) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const res = saveContactToPhone(
+                          {
+                            name: rec.customerName,
+                            phone: rec.phone || '',
+                            guardPhone: rec.guardPhone,
+                            plateNumber: rec.plateNumber,
+                            note: 'مشتری حساب طلب',
+                          },
+                          state.settings.appName
+                        );
+                        onNotify(
+                          res.ok
+                            ? `مخاطب «${rec.customerName}» برای ذخیره در گوشی دانلود شد`
+                            : 'شماره تماس معتبری ثبت نشده است'
+                        );
+                      }}
+                      className="w-9 h-9 rounded-lg bg-cyan-100 hover:bg-cyan-200 text-cyan-800 flex items-center justify-center cursor-pointer"
+                      title="ذخیره شماره در گوشی"
+                      aria-label="ذخیره شماره در گوشی"
+                    >
+                      <UserPlus className="w-4 h-4" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => openCollectModal(rec)}
@@ -187,7 +301,8 @@ export function ReceivablesPage({
                 </div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -377,6 +492,33 @@ export function ReceivablesPage({
               onChange={(e) => setNewDesc(e.target.value)}
               className="input-field w-full h-11 px-3 rounded-xl text-sm"
             />
+          </div>
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-sm font-semibold text-[var(--text-primary)]">
+                تاریخ سررسید (اختیاری)
+              </label>
+              {newDueDate && (
+                <button
+                  type="button"
+                  onClick={() => setNewDueDate('')}
+                  className="text-xs font-bold text-rose-600 hover:underline cursor-pointer"
+                >
+                  پاک کردن
+                </button>
+              )}
+            </div>
+            <ShamsiDateInput
+              value={newDueDate || getTodayISO()}
+              onChange={setNewDueDate}
+              dateSystem={dateSystem}
+              label="انتخاب تاریخ سررسید"
+            />
+            {!newDueDate && (
+              <p className="text-[11px] text-[var(--text-muted)] mt-1">
+                برای تنظیم هشدار و یادآوری سررسید، تاریخ را انتخاب کنید.
+              </p>
+            )}
           </div>
           {addError && (
             <p className="text-xs font-bold text-rose-700 bg-rose-100/90 border border-rose-200 rounded-xl px-3 py-2">

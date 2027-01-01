@@ -46,6 +46,33 @@ export function createInitialState(): AppState {
   const d5 = week[5].iso;
 
   return {
+    customers: [
+      {
+        id: 'cus_ahmad',
+        name: 'احمد محمدی',
+        phone: '0789123456',
+        guardPhone: '0799988776',
+        plateNumber: 'KBL-1234',
+        note: 'مشتری ثابت',
+        createdAt: d0,
+      },
+      {
+        id: 'cus_hassan',
+        name: 'حسن رضایی',
+        phone: '0770334455',
+        plateNumber: 'HRT-5582',
+        note: 'خرید عمده Rockpiller',
+        createdAt: d2,
+      },
+      {
+        id: 'cus_abdullah',
+        name: 'عبدالله کریمی',
+        phone: '0744667788',
+        plateNumber: 'KBL-9021',
+        note: 'مشتری حساب طلب',
+        createdAt: d3,
+      },
+    ],
     inventory: [
       {
         id: 'tire_sicuro_385',
@@ -306,12 +333,20 @@ export function createInitialState(): AppState {
     ],
     trash: [],
     photoMeta: {},
+    customPhotos: [],
+    hiddenPhotoIds: [],
     settings: {
       appName: 'دفتر مالی MR',
       subtitle: 'لاستیک‌فروشی حبیب‌الله نورزایی',
       theme: 'teal',
       menuStyle: 'liquid-glass',
+      language: 'fa',
       currency: 'AFN',
+      exchangeRates: {
+        afnPerUsd: 70,
+        irtPerAfn: 1000,
+      },
+      lowStockThreshold: 3,
       dateSystem: 'shamsi',
       fontFamily: 'vazirmatn',
       fontSize: 'md',
@@ -321,11 +356,35 @@ export function createInitialState(): AppState {
       print: {
         paperSize: 'thermal58',
         bluetoothPrinterName: '',
+        bluetoothPrinterAddress: '',
+        bluetoothMethod: 'auto',
         thermalWidthPx: 384,
         printDarkness: 'normal',
-        showShopAddress: true,
-        showFooterNote: true,
+        fontScale: 'md',
+        align: 'right',
+        marginMm: 2,
+        copies: 1,
+        headerTitle: '',
+        headerSubtitle: '',
+        headerPhone: '',
+        headerWhatsapp: '',
+        customAddress: '',
         footerNote: 'از خرید شما سپاسگزاریم — لاستیک‌فروشی حبیب‌الله نورزایی',
+        showHeaderTitle: true,
+        showHeaderSubtitle: true,
+        showShopPhone: true,
+        showWhatsapp: true,
+        showShopAddress: true,
+        showReceiptId: true,
+        showDate: true,
+        showCustomerPhone: true,
+        showPlateNumber: true,
+        showItemsSummary: true,
+        showReason: true,
+        showTotalAmount: true,
+        showRemaining: true,
+        showSignatures: true,
+        showFooterNote: true,
       },
     },
     profile: {
@@ -371,6 +430,16 @@ export function loadState(): AppState {
     const mergedSettings = {
       ...defaults.settings,
       ...(parsed.settings || {}),
+      exchangeRates: {
+        afnPerUsd: 70,
+        irtPerAfn: 1000,
+        ...(parsed.settings?.exchangeRates || {}),
+      },
+      lowStockThreshold:
+        typeof parsed.settings?.lowStockThreshold === 'number' &&
+        parsed.settings.lowStockThreshold >= 0
+          ? parsed.settings.lowStockThreshold
+          : defaults.settings.lowStockThreshold,
       print: {
         ...defaults.settings.print,
         ...(parsed.settings?.print || {}),
@@ -380,6 +449,7 @@ export function loadState(): AppState {
       mergedSettings.menuStyle = 'liquid-glass';
     }
     return {
+      customers: Array.isArray(parsed.customers) ? parsed.customers : defaults.customers,
       inventory: Array.isArray(parsed.inventory) ? parsed.inventory : defaults.inventory,
       transactions: Array.isArray(parsed.transactions) ? parsed.transactions : defaults.transactions,
       debts: Array.isArray(parsed.debts) ? parsed.debts : defaults.debts,
@@ -389,6 +459,8 @@ export function loadState(): AppState {
       trash: Array.isArray(parsed.trash) ? parsed.trash : [],
       photoMeta:
         parsed.photoMeta && typeof parsed.photoMeta === 'object' ? parsed.photoMeta : {},
+      customPhotos: Array.isArray(parsed.customPhotos) ? parsed.customPhotos : [],
+      hiddenPhotoIds: Array.isArray(parsed.hiddenPhotoIds) ? parsed.hiddenPhotoIds : [],
       settings: mergedSettings,
       profile: { ...defaults.profile, ...(parsed.profile || {}) },
       lastReceipt: parsed.lastReceipt !== undefined ? parsed.lastReceipt : defaults.lastReceipt,
@@ -398,10 +470,11 @@ export function loadState(): AppState {
   }
 }
 
-export function saveState(state: AppState): void {
+export function saveState(state: AppState): boolean {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    return true;
   } catch {
-    // Ignore storage quota errors silently
+    return false;
   }
 }

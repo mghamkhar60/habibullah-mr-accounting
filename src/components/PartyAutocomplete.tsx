@@ -31,6 +31,16 @@ export function getCustomerSuggestions(state: AppState): PartySuggestion[] {
     }
   };
 
+  (state.customers || []).forEach((c) => {
+    upsert({
+      name: c.name,
+      phone: c.phone,
+      guardPhone: c.guardPhone,
+      plateNumber: c.plateNumber,
+      subtitle: 'مشتری ذخیره‌شده',
+    });
+  });
+
   state.sales.forEach((s) => {
     upsert({
       name: s.customerName,

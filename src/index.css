@@ -110,6 +110,27 @@
   --font-active: "Vazirmatn", system-ui, -apple-system, sans-serif;
 }
 
+[data-font="thuluth"] {
+  --font-active: "Aref Ruqaa", "B Thuluth", "B Titr", "Amiri", "Vazirmatn", serif;
+}
+
+[data-font="naskh"] {
+  --font-active: "Noto Naskh Arabic", "B Naskh", "Amiri", "Vazirmatn", serif;
+}
+
+[data-font="nastaliq"] {
+  --font-active: "Noto Nastaliq Urdu", "IranNastaliq", "Nastaliq", "Amiri", serif;
+  line-height: 1.9;
+}
+
+[data-font="nazanin"] {
+  --font-active: "B Nazanin", "Amiri", "Noto Naskh Arabic", "Vazirmatn", serif;
+}
+
+[data-font="titr"] {
+  --font-active: "B Titr", "Lalezar", "Vazirmatn", sans-serif;
+}
+
 [data-font="tahoma"] {
   --font-active: Tahoma, "Vazirmatn", Arial, sans-serif;
 }

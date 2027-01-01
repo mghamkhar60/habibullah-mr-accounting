@@ -1,14 +1,27 @@
 import { FormEvent, useMemo, useState } from 'react';
-import { Building2, Coins, CreditCard, FileDown, Plus, Trash2 } from 'lucide-react';
+import {
+  Building2,
+  CalendarClock,
+  Coins,
+  CreditCard,
+  FileDown,
+  MessageCircle,
+  Plus,
+  Trash2,
+  UserPlus,
+} from 'lucide-react';
 import { AppState, DebtItem } from '../../types';
 import {
   formatDate,
   formatMoney,
   getCurrencyLabel,
+  getDueStatus,
   getTodayISO,
   parseNumericInput,
+  toWhatsappReminderUrl,
 } from '../../utils/format';
 import { printDebtsPDF } from '../../utils/printReport';
+import { saveContactToPhone } from '../../utils/contacts';
 import { Modal } from '../Modal';
 import { ShamsiDateInput } from '../ShamsiDateInput';
 import { getSupplierSuggestions, PartyAutocomplete } from '../PartyAutocomplete';
@@ -16,11 +29,18 @@ import { getSupplierSuggestions, PartyAutocomplete } from '../PartyAutocomplete'
 interface DebtsPageProps {
   state: AppState;
   onPayDebt: (debtId: string, amount: number, reason: string, date: string) => void;
-  onAddDebt: (supplierName: string, phone: string, amount: number, description: string) => void;
+  onAddDebt: (
+    supplierName: string,
+    phone: string,
+    amount: number,
+    description: string,
+    dueDate?: string
+  ) => void;
   onDeleteDebt: (debtId: string) => void;
+  onNotify: (msg: string) => void;
 }
 
-export function DebtsPage({ state, onPayDebt, onAddDebt, onDeleteDebt }: DebtsPageProps) {
+export function DebtsPage({ state, onPayDebt, onAddDebt, onDeleteDebt, onNotify }: DebtsPageProps) {
   const { currency, dateSystem } = state.settings;
   const totalDebts = state.debts.reduce((s, d) => s + d.amount, 0);
   const supplierSuggestions = useMemo(() => getSupplierSuggestions(state), [state]);
@@ -36,6 +56,7 @@ export function DebtsPage({ state, onPayDebt, onAddDebt, onDeleteDebt }: DebtsPa
   const [newPhone, setNewPhone] = useState('');
   const [newAmountStr, setNewAmountStr] = useState('');
   const [newDesc, setNewDesc] = useState('');
+  const [newDueDate, setNewDueDate] = useState('');
   const [addError, setAddError] = useState('');
 
   const [deleteTarget, setDeleteTarget] = useState<DebtItem | null>(null);
@@ -76,11 +97,18 @@ export function DebtsPage({ state, onPayDebt, onAddDebt, onDeleteDebt }: DebtsPa
       return;
     }
     setAddError('');
-    onAddDebt(newName.trim(), newPhone.trim(), amt, newDesc.trim() || 'ثبت بدهی');
+    onAddDebt(
+      newName.trim(),
+      newPhone.trim(),
+      amt,
+      newDesc.trim() || 'ثبت بدهی',
+      newDueDate || undefined
+    );
     setNewName('');
     setNewPhone('');
     setNewAmountStr('');
     setNewDesc('');
+    setNewDueDate('');
     setShowAdd(false);
   };
 
@@ -120,10 +148,28 @@ export function DebtsPage({ state, onPayDebt, onAddDebt, onDeleteDebt }: DebtsPa
         </div>
       ) : (
         <div className="space-y-3">
-          {state.debts.map((debt) => (
+          {state.debts.map((debt) => {
+            const dueStatus = debt.dueDate ? getDueStatus(debt.dueDate).state : null;
+            const waUrl = debt.phone
+              ? toWhatsappReminderUrl(
+                  debt.phone,
+                  `سلام ${debt.supplierName} عزیز، درباره حساب بدهی به مبلغ ${formatMoney(
+                    debt.amount,
+                    currency,
+                    state.settings.exchangeRates
+                  )} در ${state.settings.appName} پیام می‌دهم.`
+                )
+              : '';
+            return (
             <div
               key={debt.id}
-              className="glass-panel rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-4"
+              className={`glass-panel rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-4 ${
+                dueStatus === 'overdue'
+                  ? 'border border-rose-400/70'
+                  : dueStatus === 'soon'
+                  ? 'border border-amber-400/70'
+                  : ''
+              }`}
             >
               <div className="flex items-center gap-3.5 min-w-0">
                 <div className="w-12 h-12 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0">
@@ -142,14 +188,71 @@ export function DebtsPage({ state, onPayDebt, onAddDebt, onDeleteDebt }: DebtsPa
                       {debt.description}
                     </p>
                   )}
+                  {debt.dueDate && (
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${
+                          dueStatus === 'overdue'
+                            ? 'bg-rose-100 text-rose-700'
+                            : dueStatus === 'soon'
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-sky-100 text-sky-800'
+                        }`}
+                      >
+                        <CalendarClock className="w-3 h-3" />
+                        {dueStatus === 'overdue'
+                          ? 'سررسید گذشته'
+                          : dueStatus === 'soon'
+                          ? 'نزدیک به سررسید'
+                          : 'سررسید'}: {formatDate(debt.dueDate, dateSystem)}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
 
               <div className="flex flex-col items-end gap-2 shrink-0">
                 <span className="text-base sm:text-lg font-extrabold text-rose-700 tabular-nums whitespace-nowrap">
-                  {formatMoney(debt.amount, currency)}
+                  {formatMoney(debt.amount, currency, state.settings.exchangeRates)}
                 </span>
                 <div className="flex items-center gap-1.5">
+                  {waUrl && (
+                    <a
+                      href={waUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-9 h-9 rounded-lg bg-green-600 hover:bg-green-700 text-white flex items-center justify-center"
+                      title="پیام واتساپ"
+                      aria-label="پیام واتساپ"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                    </a>
+                  )}
+                  {debt.phone && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const res = saveContactToPhone(
+                          {
+                            name: debt.supplierName,
+                            phone: debt.phone || '',
+                            note: 'فروشنده / شرکت همکار',
+                          },
+                          state.settings.appName
+                        );
+                        onNotify(
+                          res.ok
+                            ? `مخاطب «${debt.supplierName}» برای ذخیره در گوشی دانلود شد`
+                            : 'شماره تماس معتبری ثبت نشده است'
+                        );
+                      }}
+                      className="w-9 h-9 rounded-lg bg-cyan-100 hover:bg-cyan-200 text-cyan-800 flex items-center justify-center cursor-pointer"
+                      title="ذخیره شماره در گوشی"
+                      aria-label="ذخیره شماره در گوشی"
+                    >
+                      <UserPlus className="w-4 h-4" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => openPayModal(debt)}
@@ -168,7 +271,8 @@ export function DebtsPage({ state, onPayDebt, onAddDebt, onDeleteDebt }: DebtsPa
                 </div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -343,6 +447,33 @@ export function DebtsPage({ state, onPayDebt, onAddDebt, onDeleteDebt }: DebtsPa
               onChange={(e) => setNewDesc(e.target.value)}
               className="input-field w-full h-11 px-3 rounded-xl text-sm"
             />
+          </div>
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-sm font-semibold text-[var(--text-primary)]">
+                تاریخ سررسید (اختیاری)
+              </label>
+              {newDueDate && (
+                <button
+                  type="button"
+                  onClick={() => setNewDueDate('')}
+                  className="text-xs font-bold text-rose-600 hover:underline cursor-pointer"
+                >
+                  پاک کردن
+                </button>
+              )}
+            </div>
+            <ShamsiDateInput
+              value={newDueDate || getTodayISO()}
+              onChange={setNewDueDate}
+              dateSystem={dateSystem}
+              label="انتخاب تاریخ سررسید"
+            />
+            {!newDueDate && (
+              <p className="text-[11px] text-[var(--text-muted)] mt-1">
+                برای تنظیم هشدار سررسید، تاریخ را انتخاب کنید.
+              </p>
+            )}
           </div>
           {addError && (
             <p className="text-xs font-bold text-rose-700 bg-rose-100/90 border border-rose-200 rounded-xl px-3 py-2">

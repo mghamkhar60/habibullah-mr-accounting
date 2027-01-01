@@ -2,14 +2,18 @@ import { FormEvent, useMemo, useState } from 'react';
 import {
   ArrowRight,
   FileDown,
+  Pencil,
   Plus,
   Printer,
   Receipt,
+  RotateCcw,
   Search,
   ShoppingCart,
   Trash2,
+  UserPlus,
+  X,
 } from 'lucide-react';
-import { AppState, SaleRecord } from '../../types';
+import { AppState, SaleLineItem, SaleRecord } from '../../types';
 import { findCatalogPhotoBySrc, findTirePhoto } from '../../data/tireCatalog';
 import {
   formatDate,
@@ -20,6 +24,7 @@ import {
   parseNumericInput,
 } from '../../utils/format';
 import { printReceiptDocument, printSalesPDF } from '../../utils/printReport';
+import { saveAllContactsToPhone, saveContactToPhone } from '../../utils/contacts';
 import { APP_IMAGES } from '../../assets';
 import { ImageWithFallback } from '../ImageWithFallback';
 import { ShamsiDateInput } from '../ShamsiDateInput';
@@ -36,27 +41,41 @@ export interface SalePayload {
   pricePerPair: number;
   paid: number;
   date: string;
+  items?: SaleLineItem[];
+  discount?: number;
+  note?: string;
 }
 
 interface SalePageProps {
   state: AppState;
   onSubmit: (payload: SalePayload) => void;
+  onUpdateSale?: (sale: SaleRecord) => void;
+  onReturnSale?: (id: string) => void;
   onDeleteSale: (id: string) => void;
   onOpenSaleReceipt: (sale: SaleRecord) => void;
   onOpenPhotos: (photoId?: string) => void;
+  onNotify: (msg: string) => void;
 }
 
 export function SalePage({
   state,
   onSubmit,
+  onUpdateSale,
+  onReturnSale,
   onDeleteSale,
   onOpenSaleReceipt,
   onOpenPhotos,
+  onNotify,
 }: SalePageProps) {
-  const { currency, dateSystem } = state.settings;
+  const { currency, dateSystem, exchangeRates } = state.settings;
   const [mode, setMode] = useState<'list' | 'form'>('list');
   const [search, setSearch] = useState('');
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [returnId, setReturnId] = useState<string | null>(null);
+  const [editingSale, setEditingSale] = useState<SaleRecord | null>(null);
+  const [editPaidStr, setEditPaidStr] = useState('');
+  const [editDiscountStr, setEditDiscountStr] = useState('');
+  const [editNote, setEditNote] = useState('');
 
   const availableTires = useMemo(
     () => state.inventory.filter((t) => t.pairs > 0),
@@ -77,7 +96,10 @@ export function SalePage({
   const [plateNumber, setPlateNumber] = useState('');
   const [pairsStr, setPairsStr] = useState('2');
   const [priceStr, setPriceStr] = useState(String(selectedTire?.salePrice || 5200));
+  const [discountStr, setDiscountStr] = useState('0');
   const [paidStr, setPaidStr] = useState(String((selectedTire?.salePrice || 5200) * 2));
+  const [cart, setCart] = useState<SaleLineItem[]>([]);
+  const [note, setNote] = useState('');
   const [date, setDate] = useState(getTodayISO());
   const [error, setError] = useState('');
 
@@ -97,9 +119,10 @@ export function SalePage({
   }, [state.sales, search]);
 
   const stats = useMemo(() => {
-    const totalAmount = state.sales.reduce((s, x) => s + x.total, 0);
-    const totalProfit = state.sales.reduce((s, x) => s + x.profit, 0);
-    const totalRemaining = state.sales.reduce((s, x) => s + x.remaining, 0);
+    const active = state.sales.filter((s) => !s.returned);
+    const totalAmount = active.reduce((s, x) => s + x.total, 0);
+    const totalProfit = active.reduce((s, x) => s + x.profit, 0);
+    const totalRemaining = active.reduce((s, x) => s + x.remaining, 0);
     return {
       count: state.sales.length,
       totalAmount,
@@ -115,6 +138,9 @@ export function SalePage({
     setGuardPhone('');
     setPlateNumber('');
     setPairsStr('2');
+    setCart([]);
+    setDiscountStr('0');
+    setNote('');
     const unitPrice = firstTire?.salePrice || 5200;
     if (firstTire) setSelectedTireId(firstTire.id);
     setPriceStr(String(unitPrice));
@@ -129,26 +155,100 @@ export function SalePage({
     const tire = state.inventory.find((t) => t.id === newId);
     if (tire) {
       setPriceStr(String(tire.salePrice));
-      const qty = Math.max(1, Math.floor(parseNumericInput(pairsStr)));
-      setPaidStr(String(tire.salePrice * qty));
+      if (cart.length === 0) {
+        const qty = Math.max(1, Math.floor(parseNumericInput(pairsStr)));
+        setPaidStr(String(tire.salePrice * qty));
+      }
     }
   };
 
   const pairs = Math.floor(parseNumericInput(pairsStr));
   const pricePerPair = parseNumericInput(priceStr);
-  const total = pairs * pricePerPair;
+  const discount = parseNumericInput(discountStr);
+  const subtotal =
+    cart.length > 0
+      ? cart.reduce((sum, item) => sum + item.pairs * item.pricePerPair, 0)
+      : pairs * pricePerPair;
+  const total = Math.max(0, subtotal - discount);
   const paidInput = parseNumericInput(paidStr);
   const paid = Math.min(paidInput, total);
   const remaining = Math.max(0, total - paid);
 
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
+  const handleAddToCart = () => {
     if (!selectedTire) {
       setError('هیچ لاستیکی در انبار موجود نیست.');
       return;
     }
+    if (pairs <= 0 || pricePerPair <= 0) {
+      setError('تعداد جفت و قیمت فروش باید بیشتر از صفر باشد.');
+      return;
+    }
+    const alreadyInCart = cart
+      .filter((c) => c.tireId === selectedTire.id)
+      .reduce((s, c) => s + c.pairs, 0);
+    if (alreadyInCart + pairs > selectedTire.pairs) {
+      setError(
+        `موجودی کافی نیست! موجودی فعلی ${selectedTire.brand} ${selectedTire.size} برابر ${selectedTire.pairs} جفت است.`
+      );
+      return;
+    }
+    setError('');
+    const nextCart: SaleLineItem[] = [
+      ...cart,
+      {
+        tireId: selectedTire.id,
+        brand: selectedTire.brand,
+        size: selectedTire.size,
+        pairs,
+        pricePerPair,
+        costPerPair: selectedTire.purchasePrice,
+      },
+    ];
+    setCart(nextCart);
+    const nextSubtotal = nextCart.reduce((s, x) => s + x.pairs * x.pricePerPair, 0);
+    setPaidStr(String(Math.max(0, nextSubtotal - discount)));
+  };
+
+  const handleRemoveCartItem = (idx: number) => {
+    const nextCart = cart.filter((_, i) => i !== idx);
+    setCart(nextCart);
+    const nextSubtotal =
+      nextCart.length > 0
+        ? nextCart.reduce((s, x) => s + x.pairs * x.pricePerPair, 0)
+        : pairs * pricePerPair;
+    setPaidStr(String(Math.max(0, nextSubtotal - discount)));
+  };
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
     if (!customerName.trim()) {
       setError('لطفاً نام مشتری را وارد کنید.');
+      return;
+    }
+    if (cart.length > 0) {
+      setError('');
+      const first = cart[0];
+      const totalPairs = cart.reduce((s, x) => s + x.pairs, 0);
+      const weightedPrice =
+        totalPairs > 0 ? Math.round(subtotal / totalPairs) : first.pricePerPair;
+      onSubmit({
+        tireId: first.tireId || selectedTire?.id || '',
+        customerName: customerName.trim(),
+        customerPhone: customerPhone.trim(),
+        guardPhone: guardPhone.trim(),
+        plateNumber: plateNumber.trim(),
+        pairs: totalPairs,
+        pricePerPair: weightedPrice,
+        paid,
+        date,
+        items: cart,
+        discount: discount > 0 ? discount : undefined,
+        note: note.trim() || undefined,
+      });
+      return;
+    }
+    if (!selectedTire) {
+      setError('هیچ لاستیکی در انبار موجود نیست.');
       return;
     }
     if (pairs <= 0 || pricePerPair <= 0) {
@@ -173,6 +273,8 @@ export function SalePage({
       pricePerPair,
       paid,
       date,
+      discount: discount > 0 ? discount : undefined,
+      note: note.trim() || undefined,
     });
   };
 
@@ -187,7 +289,23 @@ export function SalePage({
               مشاهده فاکتورهای فروخته‌شده، سود، چاپ مجدد رسید و ثبت فروش جدید
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const res = saveAllContactsToPhone(state);
+                onNotify(
+                  res.count > 0
+                    ? `فایل ${res.count} مخاطب ساخته شد — باز کنید تا در گوشی ذخیره شود`
+                    : 'هنوز شماره تماسی برای مشتریان ثبت نشده است'
+                );
+              }}
+              className="h-11 px-3.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-sm font-bold flex items-center gap-1.5 shadow-lg whitespace-nowrap cursor-pointer"
+              title="ذخیره همه شماره‌های مشتریان در گوشی"
+            >
+              <UserPlus className="w-4 h-4" />
+              ذخیره شماره‌ها در گوشی
+            </button>
             <button
               type="button"
               onClick={() => printSalesPDF(state, filteredSales)}
@@ -275,25 +393,54 @@ export function SalePage({
                     type="button"
                     onClick={() => {
                       const img =
-                        findTirePhoto(s.brand, s.size, state.photoMeta) || APP_IMAGES.tireStudio;
-                      onOpenPhotos(findCatalogPhotoBySrc(img)?.id);
+                        findTirePhoto(
+                          s.brand,
+                          s.size,
+                          state.photoMeta,
+                          state.customPhotos,
+                          state.hiddenPhotoIds
+                        ) || APP_IMAGES.tireStudio;
+                      onOpenPhotos(
+                        findCatalogPhotoBySrc(img, state.customPhotos, state.hiddenPhotoIds)?.id
+                      );
                     }}
                     className="w-12 h-12 rounded-xl overflow-hidden bg-[#062b35] border border-black/15 hover:ring-2 hover:ring-cyan-400 transition-all shrink-0 cursor-pointer"
                     title="مشاهده همه عکس‌های لاستیک‌ها"
                   >
                     <ImageWithFallback
-                      src={findTirePhoto(s.brand, s.size, state.photoMeta) || APP_IMAGES.tireStudio}
+                      src={
+                        findTirePhoto(
+                          s.brand,
+                          s.size,
+                          state.photoMeta,
+                          state.customPhotos,
+                          state.hiddenPhotoIds
+                        ) || APP_IMAGES.tireStudio
+                      }
                       alt={`${s.brand} ${s.size}`}
                       className="w-full h-full object-cover"
                     />
                   </button>
                   <div className="min-w-0 space-y-0.5">
-                    <h3 className="text-base font-extrabold text-[var(--text-primary)] truncate">
-                      {s.customerName}
-                    </h3>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h3 className="text-base font-extrabold text-[var(--text-primary)] truncate">
+                        {s.customerName}
+                      </h3>
+                      {s.returned && (
+                        <span className="px-2 py-0.5 rounded-md bg-rose-100 text-rose-700 text-[10px] font-extrabold">
+                          مرجوع شده
+                        </span>
+                      )}
+                      {s.discount ? (
+                        <span className="px-2 py-0.5 rounded-md bg-sky-100 text-sky-800 text-[10px] font-extrabold tabular-nums">
+                          تخفیف: {formatMoney(s.discount, currency, exchangeRates)}
+                        </span>
+                      ) : null}
+                    </div>
                     <p className="text-xs font-semibold text-[var(--text-secondary)]">
-                      {s.brand} <span dir="ltr">{s.size}</span> · {formatNumber(s.pairs)} جفت ×{' '}
-                      <span className="tabular-nums">{formatMoney(s.pricePerPair, currency)}</span>
+                      {s.items && s.items.length > 1
+                        ? s.items.map((it) => `${it.pairs}× ${it.brand}`).join(' · ')
+                        : `${s.brand} ${s.size} · ${formatNumber(s.pairs)} جفت × ${formatMoney(s.pricePerPair, currency, exchangeRates)}`}
                     </p>
                     <p className="text-xs text-[var(--text-muted)] tabular-nums truncate">
                       {s.plateNumber ? `${s.plateNumber} · ` : ''}
@@ -324,6 +471,33 @@ export function SalePage({
                   </div>
 
                   <div className="flex items-center gap-1.5">
+                    {(s.customerPhone || s.guardPhone) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const res = saveContactToPhone(
+                            {
+                              name: s.customerName,
+                              phone: s.customerPhone || '',
+                              guardPhone: s.guardPhone,
+                              plateNumber: s.plateNumber,
+                              note: 'مشتری لاستیک‌فروشی',
+                            },
+                            state.settings.appName
+                          );
+                          onNotify(
+                            res.ok
+                              ? `فایل مخاطب «${s.customerName}» برای ذخیره در گوشی دانلود شد`
+                              : 'شماره تماس معتبری ثبت نشده است'
+                          );
+                        }}
+                        className="w-9 h-9 rounded-lg bg-cyan-100 hover:bg-cyan-200 text-cyan-800 flex items-center justify-center cursor-pointer"
+                        title="ذخیره شماره مشتری در گوشی"
+                        aria-label="ذخیره شماره مشتری در گوشی"
+                      >
+                        <UserPlus className="w-4 h-4" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() =>
@@ -360,6 +534,33 @@ export function SalePage({
                       <Receipt className="w-3.5 h-3.5" />
                       رسید
                     </button>
+                    {onUpdateSale && !s.returned && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingSale(s);
+                          setEditPaidStr(String(s.paid));
+                          setEditDiscountStr(String(s.discount || 0));
+                          setEditNote(s.note || '');
+                        }}
+                        className="w-9 h-9 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 flex items-center justify-center cursor-pointer"
+                        title="ویرایش فاکتور"
+                        aria-label="ویرایش فاکتور"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                    )}
+                    {onReturnSale && !s.returned && (
+                      <button
+                        type="button"
+                        onClick={() => setReturnId(s.id)}
+                        className="w-9 h-9 rounded-lg bg-purple-100 hover:bg-purple-200 text-purple-800 flex items-center justify-center cursor-pointer"
+                        title="مرجوعی فاکتور و بازگشت به انبار"
+                        aria-label="مرجوعی فاکتور"
+                      >
+                        <RotateCcw className="w-4 h-4" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setDeleteId(s.id)}
@@ -374,6 +575,114 @@ export function SalePage({
             ))}
           </div>
         )}
+
+        {/* Edit Sale Modal */}
+        <Modal
+          open={Boolean(editingSale)}
+          title={editingSale ? `ویرایش فاکتور ${editingSale.customerName}` : ''}
+          onClose={() => setEditingSale(null)}
+          maxWidth="max-w-sm"
+        >
+          {editingSale && (
+            <form
+              className="space-y-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!onUpdateSale) return;
+                const origSubtotal = editingSale.total + (editingSale.discount || 0);
+                const nextDiscount = parseNumericInput(editDiscountStr);
+                const nextTotal = Math.max(0, origSubtotal - nextDiscount);
+                const nextPaid = Math.min(parseNumericInput(editPaidStr), nextTotal);
+                const nextRemaining = Math.max(0, nextTotal - nextPaid);
+                const baseCost = editingSale.items?.length
+                  ? editingSale.items.reduce((acc, it) => acc + it.pairs * it.costPerPair, 0)
+                  : editingSale.pairs * editingSale.costPerPair;
+                onUpdateSale({
+                  ...editingSale,
+                  discount: nextDiscount > 0 ? nextDiscount : undefined,
+                  total: nextTotal,
+                  paid: nextPaid,
+                  remaining: nextRemaining,
+                  profit: nextTotal - baseCost,
+                  note: editNote.trim() || undefined,
+                });
+                setEditingSale(null);
+              }}
+            >
+              <div>
+                <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1">
+                  مبلغ تخفیف ({getCurrencyLabel(currency)})
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={editDiscountStr}
+                  onChange={(e) => setEditDiscountStr(e.target.value)}
+                  className="input-field w-full h-10 px-3 rounded-xl text-sm font-bold tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1">
+                  مبلغ پرداختی جدید ({getCurrencyLabel(currency)})
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={editPaidStr}
+                  onChange={(e) => setEditPaidStr(e.target.value)}
+                  className="input-field w-full h-10 px-3 rounded-xl text-sm font-bold tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1">
+                  یادداشت
+                </label>
+                <input
+                  type="text"
+                  value={editNote}
+                  onChange={(e) => setEditNote(e.target.value)}
+                  className="input-field w-full h-10 px-3 rounded-xl text-sm"
+                />
+              </div>
+              <button type="submit" className="btn-success w-full h-11 rounded-xl text-sm font-bold cursor-pointer">
+                ذخیره ویرایش
+              </button>
+            </form>
+          )}
+        </Modal>
+
+        {/* Return Sale Modal */}
+        <Modal
+          open={Boolean(returnId)}
+          title="تایید مرجوعی فاکتور فروش"
+          onClose={() => setReturnId(null)}
+          maxWidth="max-w-sm"
+        >
+          <div className="space-y-4 text-sm">
+            <p className="text-[var(--text-primary)]">
+              با ثبت مرجوعی، تعداد لاستیک‌ها به موجودی انبار برمی‌گردد و مانده حساب مشتری اصلاح می‌شود. ادامه می‌دهید؟
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setReturnId(null)}
+                className="h-11 rounded-xl bg-black/8 font-bold cursor-pointer"
+              >
+                انصراف
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (returnId && onReturnSale) onReturnSale(returnId);
+                  setReturnId(null);
+                }}
+                className="btn-danger h-11 rounded-xl font-bold cursor-pointer"
+              >
+                تایید مرجوعی
+              </button>
+            </div>
+          </div>
+        </Modal>
 
         <Modal
           open={Boolean(deleteTarget)}
@@ -442,10 +751,18 @@ export function SalePage({
               const img =
                 selectedTire?.image ||
                 (selectedTire
-                  ? findTirePhoto(selectedTire.brand, selectedTire.size, state.photoMeta)
+                  ? findTirePhoto(
+                      selectedTire.brand,
+                      selectedTire.size,
+                      state.photoMeta,
+                      state.customPhotos,
+                      state.hiddenPhotoIds
+                    )
                   : undefined) ||
                 APP_IMAGES.tireStudio;
-              onOpenPhotos(findCatalogPhotoBySrc(img)?.id);
+              onOpenPhotos(
+                findCatalogPhotoBySrc(img, state.customPhotos, state.hiddenPhotoIds)?.id
+              );
             }}
             className="w-full aspect-square rounded-2xl overflow-hidden bg-[#062b35] border border-black/10 shadow-sm hover:ring-2 hover:ring-cyan-400 transition-all cursor-pointer"
             title="کلیک برای دیدن همه عکس‌های لاستیک‌ها"
@@ -454,7 +771,13 @@ export function SalePage({
               src={
                 selectedTire?.image ||
                 (selectedTire
-                  ? findTirePhoto(selectedTire.brand, selectedTire.size, state.photoMeta)
+                  ? findTirePhoto(
+                      selectedTire.brand,
+                      selectedTire.size,
+                      state.photoMeta,
+                      state.customPhotos,
+                      state.hiddenPhotoIds
+                    )
                   : undefined) ||
                 APP_IMAGES.tireStudio
               }
@@ -494,9 +817,37 @@ export function SalePage({
               />
             </div>
             <div>
-              <label className="block text-sm font-semibold text-[var(--text-primary)] mb-1.5">
-                شماره مشتری
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-sm font-semibold text-[var(--text-primary)]">
+                  شماره مشتری
+                </label>
+                {customerName.trim() && customerPhone.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const res = saveContactToPhone(
+                        {
+                          name: customerName.trim(),
+                          phone: customerPhone.trim(),
+                          guardPhone: guardPhone.trim() || undefined,
+                          plateNumber: plateNumber.trim() || undefined,
+                          note: 'مشتری لاستیک‌فروشی',
+                        },
+                        state.settings.appName
+                      );
+                      onNotify(
+                        res.ok
+                          ? `مخاطب «${customerName.trim()}» برای ذخیره در گوشی ساخته شد`
+                          : 'شماره تماس معتبر نیست'
+                      );
+                    }}
+                    className="text-[11px] font-bold text-cyan-700 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    ذخیره در گوشی
+                  </button>
+                )}
+              </div>
               <input
                 type="tel"
                 value={customerPhone}
@@ -585,11 +936,77 @@ export function SalePage({
             </div>
           </div>
 
+          {/* Add to Multi-Item Cart + Discount */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={handleAddToCart}
+              className="h-10 px-4 rounded-xl bg-sky-100 hover:bg-sky-200 text-sky-900 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              افزودن این لاستیک به سبد فاکتور چندقلمی
+            </button>
+            <div className="flex items-center gap-2">
+              <label className="text-xs font-bold text-[var(--text-secondary)] whitespace-nowrap">
+                تخفیف ({getCurrencyLabel(currency)}):
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={discountStr}
+                onChange={(e) => setDiscountStr(e.target.value)}
+                className="input-field w-28 h-10 px-2.5 rounded-xl text-xs font-bold tabular-nums text-center"
+              />
+            </div>
+          </div>
+
+          {cart.length > 0 && (
+            <div className="rounded-2xl bg-sky-50 border border-sky-200 p-3 space-y-2">
+              <p className="text-xs font-extrabold text-sky-950">
+                اقلام سبد فاکتور ({cart.length} مدل):
+              </p>
+              {cart.map((item, idx) => (
+                <div
+                  key={`${item.tireId}-${idx}`}
+                  className="flex items-center justify-between gap-2 bg-white rounded-xl px-3 py-2 text-xs border border-sky-100"
+                >
+                  <span className="font-bold text-slate-900">
+                    {item.brand} <span dir="ltr">{item.size}</span> — {item.pairs} جفت ×{' '}
+                    {formatMoney(item.pricePerPair, currency, exchangeRates)}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <strong className="tabular-nums text-sky-900">
+                      {formatMoney(item.pairs * item.pricePerPair, currency, exchangeRates)}
+                    </strong>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveCartItem(idx)}
+                      className="w-6 h-6 rounded-md bg-rose-100 text-rose-700 flex items-center justify-center cursor-pointer"
+                      aria-label="حذف قلم"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
           {/* Total Banner */}
-          <div className="glass-soft rounded-2xl px-4 py-3.5 flex items-center justify-between">
-            <span className="text-sm font-bold text-[var(--text-primary)]">جمع کل:</span>
+          <div className="glass-soft rounded-2xl px-4 py-3.5 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="text-sm font-bold text-[var(--text-primary)]">
+                جمع قابل پرداخت:
+              </span>
+              {discount > 0 && (
+                <p className="text-[11px] font-semibold text-sky-800 tabular-nums">
+                  جمع اولیه: {formatMoney(subtotal, currency, exchangeRates)} − تخفیف:{' '}
+                  {formatMoney(discount, currency, exchangeRates)}
+                </p>
+              )}
+            </div>
             <span className="text-lg font-extrabold text-[var(--text-primary)] tabular-nums">
-              {formatMoney(total, currency)}
+              {formatMoney(total, currency, exchangeRates)}
             </span>
           </div>
 

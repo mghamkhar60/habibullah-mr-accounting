@@ -3,18 +3,20 @@ import {
   ArrowRight,
   Check,
   FileDown,
+  Pencil,
   Plus,
+  RotateCcw,
   Search,
   Store,
   Trash2,
 } from 'lucide-react';
-import { AppState } from '../../types';
+import { AppState, PurchaseRecord } from '../../types';
 import { TIRE_BRANDS, TIRE_SIZES } from '../../data/seed';
 import {
   findCatalogPhotoBySrc,
   findTirePhoto,
+  getAllVisiblePhotos,
   getDisplayPhotoSrc,
-  TIRE_PHOTO_GALLERY,
 } from '../../data/tireCatalog';
 import {
   formatDate,
@@ -46,6 +48,8 @@ export interface PurchasePayload {
 interface PurchasePageProps {
   state: AppState;
   onSubmit: (payload: PurchasePayload) => void;
+  onUpdatePurchase?: (purchase: PurchaseRecord) => void;
+  onReturnPurchase?: (id: string) => void;
   onDeletePurchase: (id: string) => void;
   onOpenPhotos: (photoId?: string) => void;
 }
@@ -53,13 +57,23 @@ interface PurchasePageProps {
 export function PurchasePage({
   state,
   onSubmit,
+  onUpdatePurchase,
+  onReturnPurchase,
   onDeletePurchase,
   onOpenPhotos,
 }: PurchasePageProps) {
-  const { currency, dateSystem } = state.settings;
+  const { currency, dateSystem, exchangeRates } = state.settings;
+  const visiblePhotos = useMemo(
+    () => getAllVisiblePhotos(state.customPhotos, state.hiddenPhotoIds),
+    [state.customPhotos, state.hiddenPhotoIds]
+  );
   const [mode, setMode] = useState<'list' | 'form'>('list');
   const [search, setSearch] = useState('');
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [returnId, setReturnId] = useState<string | null>(null);
+  const [editingPurchase, setEditingPurchase] = useState<PurchaseRecord | null>(null);
+  const [editPaidStr, setEditPaidStr] = useState('');
+  const [editNote, setEditNote] = useState('');
 
   const supplierSuggestions = useMemo(() => getSupplierSuggestions(state), [state]);
 
@@ -92,9 +106,10 @@ export function PurchasePage({
   }, [state.purchases, search]);
 
   const stats = useMemo(() => {
-    const totalAmount = state.purchases.reduce((s, p) => s + p.total, 0);
-    const totalPaid = state.purchases.reduce((s, p) => s + p.paid, 0);
-    const totalRemaining = state.purchases.reduce((s, p) => s + p.remaining, 0);
+    const active = state.purchases.filter((p) => !p.returned);
+    const totalAmount = active.reduce((s, p) => s + p.total, 0);
+    const totalPaid = active.reduce((s, p) => s + p.paid, 0);
+    const totalRemaining = active.reduce((s, p) => s + p.remaining, 0);
     return {
       count: state.purchases.length,
       totalAmount,
@@ -149,7 +164,15 @@ export function PurchasePage({
       pairs,
       paid: paidInput > total ? total : paidInput,
       date,
-      image: selectedImage || findTirePhoto(finalBrand, finalSize, state.photoMeta),
+      image:
+        selectedImage ||
+        findTirePhoto(
+          finalBrand,
+          finalSize,
+          state.photoMeta,
+          state.customPhotos,
+          state.hiddenPhotoIds
+        ),
     });
     setMode('list');
   };
@@ -253,22 +276,45 @@ export function PurchasePage({
                     type="button"
                     onClick={() => {
                       const img =
-                        findTirePhoto(p.brand, p.size, state.photoMeta) || APP_IMAGES.tireStudio;
-                      onOpenPhotos(findCatalogPhotoBySrc(img)?.id);
+                        findTirePhoto(
+                          p.brand,
+                          p.size,
+                          state.photoMeta,
+                          state.customPhotos,
+                          state.hiddenPhotoIds
+                        ) || APP_IMAGES.tireStudio;
+                      onOpenPhotos(
+                        findCatalogPhotoBySrc(img, state.customPhotos, state.hiddenPhotoIds)?.id
+                      );
                     }}
                     className="w-12 h-12 rounded-xl overflow-hidden bg-[#062b35] border border-black/15 hover:ring-2 hover:ring-cyan-400 transition-all shrink-0 cursor-pointer"
                     title="مشاهده همه عکس‌های لاستیک‌ها"
                   >
                     <ImageWithFallback
-                      src={findTirePhoto(p.brand, p.size, state.photoMeta) || APP_IMAGES.tireStudio}
+                      src={
+                        findTirePhoto(
+                          p.brand,
+                          p.size,
+                          state.photoMeta,
+                          state.customPhotos,
+                          state.hiddenPhotoIds
+                        ) || APP_IMAGES.tireStudio
+                      }
                       alt={`${p.brand} ${p.size}`}
                       className="w-full h-full object-cover"
                     />
                   </button>
                   <div className="min-w-0 space-y-0.5">
-                    <h3 className="text-base font-extrabold text-[var(--text-primary)] truncate">
-                      {p.supplierName}
-                    </h3>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h3 className="text-base font-extrabold text-[var(--text-primary)] truncate">
+                        {p.supplierName}
+                      </h3>
+                      {p.returned && (
+                        <span className="px-2 py-0.5 rounded-md bg-rose-100 text-rose-700 text-[10px] font-extrabold">
+                          مرجوع شده
+                        </span>
+                      )}
+                    </div>
                     <p className="text-xs font-semibold text-[var(--text-secondary)]">
                       {p.brand} <span dir="ltr">{p.size}</span> · {formatNumber(p.pairs)} جفت ×{' '}
                       <span className="tabular-nums">{formatMoney(p.pricePerPair, currency)}</span>
@@ -298,19 +344,132 @@ export function PurchasePage({
                       )}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteId(p.id)}
-                    className="w-9 h-9 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 flex items-center justify-center cursor-pointer"
-                    aria-label="حذف خرید"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    {onUpdatePurchase && !p.returned && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingPurchase(p);
+                          setEditPaidStr(String(p.paid));
+                          setEditNote(p.note || '');
+                        }}
+                        className="w-9 h-9 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 flex items-center justify-center cursor-pointer"
+                        title="ویرایش خرید"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                    )}
+                    {onReturnPurchase && !p.returned && (
+                      <button
+                        type="button"
+                        onClick={() => setReturnId(p.id)}
+                        className="w-9 h-9 rounded-lg bg-purple-100 hover:bg-purple-200 text-purple-800 flex items-center justify-center cursor-pointer"
+                        title="مرجوعی خرید"
+                      >
+                        <RotateCcw className="w-4 h-4" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setDeleteId(p.id)}
+                      className="w-9 h-9 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 flex items-center justify-center cursor-pointer"
+                      aria-label="حذف خرید"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
           </div>
         )}
+
+        <Modal
+          open={Boolean(editingPurchase)}
+          title={editingPurchase ? `ویرایش خرید ${editingPurchase.supplierName}` : ''}
+          onClose={() => setEditingPurchase(null)}
+          maxWidth="max-w-sm"
+        >
+          {editingPurchase && (
+            <form
+              className="space-y-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!onUpdatePurchase) return;
+                const nextPaid = Math.min(parseNumericInput(editPaidStr), editingPurchase.total);
+                onUpdatePurchase({
+                  ...editingPurchase,
+                  paid: nextPaid,
+                  remaining: Math.max(0, editingPurchase.total - nextPaid),
+                  note: editNote.trim() || undefined,
+                });
+                setEditingPurchase(null);
+              }}
+            >
+              <div>
+                <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1">
+                  مبلغ پرداخت‌شده ({getCurrencyLabel(currency)})
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={editPaidStr}
+                  onChange={(e) => setEditPaidStr(e.target.value)}
+                  className="input-field w-full h-10 px-3 rounded-xl text-sm font-bold tabular-nums"
+                />
+                <p className="text-[11px] text-[var(--text-muted)] mt-1 tabular-nums">
+                  جمع کل فاکتور: {formatMoney(editingPurchase.total, currency, exchangeRates)}
+                </p>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[var(--text-secondary)] mb-1">
+                  یادداشت
+                </label>
+                <input
+                  type="text"
+                  value={editNote}
+                  onChange={(e) => setEditNote(e.target.value)}
+                  className="input-field w-full h-10 px-3 rounded-xl text-sm"
+                />
+              </div>
+              <button type="submit" className="btn-success w-full h-11 rounded-xl text-sm font-bold cursor-pointer">
+                ذخیره ویرایش
+              </button>
+            </form>
+          )}
+        </Modal>
+
+        <Modal
+          open={Boolean(returnId)}
+          title="تایید مرجوعی فاکتور خرید"
+          onClose={() => setReturnId(null)}
+          maxWidth="max-w-sm"
+        >
+          <div className="space-y-4 text-sm">
+            <p className="text-[var(--text-primary)]">
+              با ثبت مرجوعی خرید، تعداد لاستیک‌ها از انبار کم می‌شود و مانده بدهی به فروشنده اصلاح می‌شود. ادامه می‌دهید؟
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setReturnId(null)}
+                className="h-11 rounded-xl bg-black/8 font-bold cursor-pointer"
+              >
+                انصراف
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (returnId && onReturnPurchase) onReturnPurchase(returnId);
+                  setReturnId(null);
+                }}
+                className="btn-danger h-11 rounded-xl font-bold cursor-pointer"
+              >
+                تایید مرجوعی
+              </button>
+            </div>
+          </div>
+        </Modal>
 
         <Modal
           open={Boolean(deleteTarget)}
@@ -382,10 +541,14 @@ export function PurchasePage({
                 findTirePhoto(
                   isNewBrand ? customBrand : brand,
                   isNewSize ? customSize : size,
-                  state.photoMeta
+                  state.photoMeta,
+                  state.customPhotos,
+                  state.hiddenPhotoIds
                 ) ||
                 APP_IMAGES.tireStudio;
-              onOpenPhotos(findCatalogPhotoBySrc(img)?.id);
+              onOpenPhotos(
+                findCatalogPhotoBySrc(img, state.customPhotos, state.hiddenPhotoIds)?.id
+              );
             }}
             className="w-full aspect-square rounded-2xl overflow-hidden bg-[#062b35] border border-black/10 shadow-sm hover:ring-2 hover:ring-cyan-400 transition-all cursor-pointer"
             title="کلیک برای دیدن همه عکس‌های لاستیک‌ها"
@@ -396,7 +559,9 @@ export function PurchasePage({
                 findTirePhoto(
                   isNewBrand ? customBrand : brand,
                   isNewSize ? customSize : size,
-                  state.photoMeta
+                  state.photoMeta,
+                  state.customPhotos,
+                  state.hiddenPhotoIds
                 ) ||
                 APP_IMAGES.tireStudio
               }
@@ -421,11 +586,11 @@ export function PurchasePage({
                 onClick={() => onOpenPhotos()}
                 className="text-[11px] font-bold text-[var(--accent)] hover:underline cursor-pointer"
               >
-                دیدن همه ({TIRE_PHOTO_GALLERY.length})
+                دیدن همه ({visiblePhotos.length})
               </button>
             </div>
             <div className="grid grid-cols-4 gap-1.5">
-              {TIRE_PHOTO_GALLERY.slice(0, 8).map((photo) => {
+              {visiblePhotos.slice(0, 8).map((photo) => {
                 const displaySrc = getDisplayPhotoSrc(photo, true);
                 const active = selectedImage === displaySrc;
                 return (

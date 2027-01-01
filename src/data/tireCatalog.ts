@@ -1,4 +1,4 @@
-import { TirePhotoMeta } from '../types';
+import { CustomTirePhoto, TirePhotoMeta } from '../types';
 
 export interface TireCatalogPhoto {
   id: string;
@@ -7,6 +7,7 @@ export interface TireCatalogPhoto {
   label: string;
   brand: string;
   size: string;
+  isCustom?: boolean;
 }
 
 export const SHOP_BANNER_POSTER =
@@ -212,6 +213,23 @@ export const TIRE_PHOTO_GALLERY: TireCatalogPhoto[] = [
 
 export const ARTISTIC_TIRE_PHOTOS = TIRE_PHOTO_GALLERY.filter((p) => Boolean(p.artSrc));
 
+export function getAllVisiblePhotos(
+  customPhotos?: CustomTirePhoto[],
+  hiddenPhotoIds?: string[]
+): TireCatalogPhoto[] {
+  const hidden = new Set(hiddenPhotoIds || []);
+  const custom: TireCatalogPhoto[] = (customPhotos || []).map((p) => ({
+    id: p.id,
+    src: p.src,
+    label: p.label,
+    brand: p.brand,
+    size: p.size,
+    isCustom: true,
+  }));
+  const builtIn = TIRE_PHOTO_GALLERY.filter((p) => !hidden.has(p.id));
+  return [...custom, ...builtIn];
+}
+
 export function getDisplayPhotoSrc(photo: TireCatalogPhoto, preferArt = true): string {
   return preferArt && photo.artSrc ? photo.artSrc : photo.src;
 }
@@ -229,20 +247,28 @@ export function getResolvedPhotoMeta(
   };
 }
 
-export function findCatalogPhotoBySrc(src?: string): TireCatalogPhoto | undefined {
+export function findCatalogPhotoBySrc(
+  src?: string,
+  customPhotos?: CustomTirePhoto[],
+  hiddenPhotoIds?: string[]
+): TireCatalogPhoto | undefined {
   if (!src) return undefined;
-  return TIRE_PHOTO_GALLERY.find((p) => p.src === src || p.artSrc === src);
+  return getAllVisiblePhotos(customPhotos, hiddenPhotoIds).find(
+    (p) => p.src === src || p.artSrc === src
+  );
 }
 
 export function findTirePhoto(
   brand: string,
   size: string,
-  photoMeta?: Record<string, TirePhotoMeta>
+  photoMeta?: Record<string, TirePhotoMeta>,
+  customPhotos?: CustomTirePhoto[],
+  hiddenPhotoIds?: string[]
 ): string | undefined {
   const b = brand.trim().toLowerCase();
   const s = size.trim().toLowerCase();
 
-  const resolved = TIRE_PHOTO_GALLERY.map((photo) => ({
+  const resolved = getAllVisiblePhotos(customPhotos, hiddenPhotoIds).map((photo) => ({
     photo,
     meta: getResolvedPhotoMeta(photo, photoMeta),
   }));

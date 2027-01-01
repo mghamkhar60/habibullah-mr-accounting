@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Archive,
+  ArrowRight,
   CheckCircle2,
   CloudUpload,
   CreditCard,
@@ -17,12 +18,16 @@ import {
   Store,
   Trash2,
   UserRound,
+  Users,
   X,
 } from 'lucide-react';
 import {
   AppSettings,
   AppState,
+  CustomerRecord,
+  CustomTirePhoto,
   DebtItem,
+  DeletedPhotoPayload,
   PageId,
   PurchaseRecord,
   ReceivableItem,
@@ -34,12 +39,15 @@ import {
   UserProfile,
 } from './types';
 import { createInitialState, loadState, saveState } from './data/seed';
-import { findTirePhoto } from './data/tireCatalog';
+import { findTirePhoto, TireCatalogPhoto } from './data/tireCatalog';
 import { getTodayISO, makeId } from './utils/format';
-import { APP_IMAGES } from './assets';
-import { ImageWithFallback } from './components/ImageWithFallback';
+import { setReportPreviewHandler } from './utils/printReport';
+import { registerNativeBackButton } from './utils/nativeBridge';
+import { getLanguageDir, getTranslations } from './i18n/translations';
+import { ProfileAvatar } from './components/ProfileAvatar';
 import { LockScreen } from './components/LockScreen';
 import { GlassMenuBar, GlassMenuItem } from './components/GlassMenuBar';
+import { ReportPreviewModal, ReportPreviewPayload } from './components/ReportPreviewModal';
 import { DashboardPage } from './components/Pages/DashboardPage';
 import { PurchasePage, PurchasePayload } from './components/Pages/PurchasePage';
 import { SalePage, SalePayload } from './components/Pages/SalePage';
@@ -58,6 +66,7 @@ import { BackupPage } from './components/Pages/BackupPage';
 import { TrashPage } from './components/Pages/TrashPage';
 import { PhotosPage } from './components/Pages/PhotosPage';
 import { ProfilePage } from './components/Pages/ProfilePage';
+import { CustomersPage } from './components/Pages/CustomersPage';
 
 interface NavItem {
   id: PageId;
@@ -65,46 +74,53 @@ interface NavItem {
   icon: typeof Home;
 }
 
-const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
-  {
-    title: 'عملیات روزانه',
-    items: [
-      { id: 'dashboard', label: 'خانه', icon: Home },
-      { id: 'sale', label: 'فروش لاستیک', icon: ShoppingCart },
-      { id: 'purchase', label: 'خرید لاستیک', icon: Store },
-      { id: 'new-transaction', label: 'ثبت تراکنش', icon: PlusCircle },
-      { id: 'receipt', label: 'رسید دریافت پول', icon: Receipt },
-    ],
-  },
-  {
-    title: 'حساب‌ها و انبار',
-    items: [
-      { id: 'inventory', label: 'موجودی انبار', icon: Package },
-      { id: 'photos', label: 'عکس‌های لاستیک‌ها', icon: Images },
-      { id: 'debts', label: 'بدهی‌ها', icon: CreditCard },
-      { id: 'receivables', label: 'طلب‌ها', icon: Handshake },
-      { id: 'archive', label: 'آرشیو تراکنش‌ها', icon: Archive },
-    ],
-  },
-  {
-    title: 'مدیریت',
-    items: [
-      { id: 'reports', label: 'گزارش‌ها و PDF', icon: FileBarChart2 },
-      { id: 'backup', label: 'پشتیبان‌گیری', icon: CloudUpload },
-      { id: 'trash', label: 'سطل زباله', icon: Trash2 },
-      { id: 'settings', label: 'تنظیمات', icon: Settings },
-      { id: 'profile', label: 'پروفایل کاربری', icon: UserRound },
-    ],
-  },
-];
+function buildNavGroups(lang: AppSettings['language']): { title: string; items: NavItem[] }[] {
+  const tr = getTranslations(lang);
+  return [
+    {
+      title: tr.groupDaily,
+      items: [
+        { id: 'dashboard', label: tr.nav.dashboard, icon: Home },
+        { id: 'sale', label: tr.nav.sale, icon: ShoppingCart },
+        { id: 'purchase', label: tr.nav.purchase, icon: Store },
+        { id: 'new-transaction', label: tr.nav['new-transaction'], icon: PlusCircle },
+        { id: 'receipt', label: tr.nav.receipt, icon: Receipt },
+      ],
+    },
+    {
+      title: tr.groupAccounts,
+      items: [
+        { id: 'customers', label: tr.nav.customers, icon: Users },
+        { id: 'inventory', label: tr.nav.inventory, icon: Package },
+        { id: 'photos', label: tr.nav.photos, icon: Images },
+        { id: 'debts', label: tr.nav.debts, icon: CreditCard },
+        { id: 'receivables', label: tr.nav.receivables, icon: Handshake },
+        { id: 'archive', label: tr.nav.archive, icon: Archive },
+      ],
+    },
+    {
+      title: tr.groupManage,
+      items: [
+        { id: 'reports', label: tr.nav.reports, icon: FileBarChart2 },
+        { id: 'backup', label: tr.nav.backup, icon: CloudUpload },
+        { id: 'trash', label: tr.nav.trash, icon: Trash2 },
+        { id: 'settings', label: tr.nav.settings, icon: Settings },
+        { id: 'profile', label: tr.nav.profile, icon: UserRound },
+      ],
+    },
+  ];
+}
 
-const GLASS_DOCK_ITEMS: GlassMenuItem<PageId>[] = [
-  { id: 'dashboard', label: 'خانه', icon: Home },
-  { id: 'sale', label: 'فروش', icon: ShoppingCart },
-  { id: 'purchase', label: 'خرید', icon: Store },
-  { id: 'reports', label: 'گزارش‌ها', icon: FileBarChart2 },
-  { id: 'settings', label: 'تنظیمات', icon: Settings },
-];
+function buildDockItems(lang: AppSettings['language']): GlassMenuItem<PageId>[] {
+  const tr = getTranslations(lang);
+  return [
+    { id: 'dashboard', label: tr.dock.home, icon: Home },
+    { id: 'sale', label: tr.dock.sale, icon: ShoppingCart },
+    { id: 'purchase', label: tr.dock.purchase, icon: Store },
+    { id: 'reports', label: tr.dock.reports, icon: FileBarChart2 },
+    { id: 'settings', label: tr.dock.settings, icon: Settings },
+  ];
+}
 
 export default function App() {
   const [state, setState] = useState<AppState>(() => loadState());
@@ -113,7 +129,15 @@ export default function App() {
   const [locked, setLocked] = useState<boolean>(() => state.settings.pinEnabled);
   const [toast, setToast] = useState<string | null>(null);
   const [initialPhotoId, setInitialPhotoId] = useState<string | null>(null);
+  const [reportPreview, setReportPreview] = useState<ReportPreviewPayload | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const pageRef = useRef<PageId>('dashboard');
+  const drawerOpenRef = useRef<boolean>(false);
+  const navStackRef = useRef<PageId[]>([]);
+  const quotaWarnedRef = useRef(false);
+
+  pageRef.current = page;
+  drawerOpenRef.current = drawerOpen;
 
   useEffect(() => {
     return () => {
@@ -123,19 +147,96 @@ export default function App() {
     };
   }, []);
 
+  // Register global PDF/Print preview modal handler
+  useEffect(() => {
+    setReportPreviewHandler((doc) => {
+      setReportPreview(doc);
+    });
+    return () => {
+      setReportPreviewHandler(null);
+    };
+  }, []);
+
   // Persist to localStorage on every state update
   useEffect(() => {
-    saveState(state);
+    const ok = saveState(state);
+    if (!ok && !quotaWarnedRef.current) {
+      quotaWarnedRef.current = true;
+      showToast('حافظه مرورگر پر شده است — تعدادی عکس قدیمی را حذف کنید', 4500);
+    } else if (ok) {
+      quotaWarnedRef.current = false;
+    }
   }, [state]);
 
-  // Apply theme, font family, and font size to root HTML
+  // Apply theme, language direction, font family, and font size to root HTML
   useEffect(() => {
     const html = document.documentElement;
+    const lang = state.settings.language || 'fa';
     html.setAttribute('data-theme', state.settings.theme);
     html.setAttribute('data-font', state.settings.fontFamily);
     html.setAttribute('data-fontsize', state.settings.fontSize);
+    html.setAttribute('lang', lang);
+    html.setAttribute('dir', getLanguageDir(lang));
     document.title = `${state.settings.appName} — ${state.settings.subtitle}`;
   }, [state.settings]);
+
+  // Hardware (Capacitor Android APK) & Browser Back button guard — never exit directly
+  useEffect(() => {
+    const pushGuard = (targetPage: PageId) => {
+      try {
+        window.history.pushState({ mrAppGuard: true, page: targetPage }, '');
+      } catch {
+        // Ignore restricted history API environments
+      }
+    };
+
+    try {
+      window.history.replaceState({ mrAppGuard: true, page: 'dashboard' }, '');
+      pushGuard('dashboard');
+    } catch {
+      // Ignore restricted history environments
+    }
+
+    const handleBackAction = (shouldPushGuard: boolean) => {
+      // 1. Let active modals / lightboxes / print preview handle Back first
+      const interceptEvent = new CustomEvent('mr-back-intercept', { cancelable: true });
+      const notCancelled = window.dispatchEvent(interceptEvent);
+      if (!notCancelled) {
+        if (shouldPushGuard) pushGuard(pageRef.current);
+        return;
+      }
+
+      // 2. Close mobile drawer if open
+      if (drawerOpenRef.current) {
+        setDrawerOpen(false);
+        if (shouldPushGuard) pushGuard(pageRef.current);
+        return;
+      }
+
+      // 3. Navigate back inside the app stack (or dashboard)
+      if (pageRef.current !== 'dashboard') {
+        const stack = navStackRef.current;
+        const prevPage = stack.pop() || 'dashboard';
+        setPage(prevPage);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        if (shouldPushGuard) pushGuard(prevPage);
+        return;
+      }
+
+      // 4. Already on Dashboard — stay inside app instead of exiting!
+      if (shouldPushGuard) pushGuard('dashboard');
+      showToast(getTranslations(state.settings.language || 'fa').exitDisabledToast, 2200);
+    };
+
+    const onPopState = () => handleBackAction(true);
+    window.addEventListener('popstate', onPopState);
+    const removeNativeBack = registerNativeBackButton(() => handleBackAction(false));
+
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      removeNativeBack();
+    };
+  }, [state.settings.language]);
 
   const showToast = (message: string, duration = 3000) => {
     setToast(message);
@@ -154,9 +255,35 @@ export default function App() {
   };
 
   const navigate = (next: PageId) => {
+    if (next !== pageRef.current) {
+      navStackRef.current.push(pageRef.current);
+      if (navStackRef.current.length > 20) {
+        navStackRef.current.shift();
+      }
+      try {
+        window.history.pushState({ mrAppGuard: true, page: next }, '');
+      } catch {
+        // Ignore restricted history API environments
+      }
+    }
     setPage(next);
     setDrawerOpen(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleGoBackInApp = () => {
+    const interceptEvent = new CustomEvent('mr-back-intercept', { cancelable: true });
+    const notCancelled = window.dispatchEvent(interceptEvent);
+    if (!notCancelled) return;
+    if (drawerOpen) {
+      setDrawerOpen(false);
+      return;
+    }
+    if (page !== 'dashboard') {
+      const prevPage = navStackRef.current.pop() || 'dashboard';
+      setPage(prevPage);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   const openPhotos = (photoId?: string) => {
@@ -189,7 +316,15 @@ export default function App() {
               )
             : payload.pricePerPair;
         const resolvedImage =
-          payload.image || existing.image || findTirePhoto(payload.brand, payload.size, prev.photoMeta);
+          payload.image ||
+          existing.image ||
+          findTirePhoto(
+            payload.brand,
+            payload.size,
+            prev.photoMeta,
+            prev.customPhotos,
+            prev.hiddenPhotoIds
+          );
         nextInventory[idx] = {
           ...existing,
           pairs: newTotalPairs,
@@ -204,7 +339,15 @@ export default function App() {
           pairs: payload.pairs,
           purchasePrice: payload.pricePerPair,
           salePrice: Math.round(payload.pricePerPair * 1.15),
-          image: payload.image || findTirePhoto(payload.brand, payload.size, prev.photoMeta),
+          image:
+            payload.image ||
+            findTirePhoto(
+              payload.brand,
+              payload.size,
+              prev.photoMeta,
+              prev.customPhotos,
+              prev.hiddenPhotoIds
+            ),
         });
       }
 
@@ -275,18 +418,51 @@ export default function App() {
   };
 
   const handleSale = (payload: SalePayload) => {
-    const tire = state.inventory.find((i) => i.id === payload.tireId);
-    if (!tire) return;
-    const total = payload.pairs * payload.pricePerPair;
+    const rawItems =
+      payload.items && payload.items.length > 0
+        ? payload.items
+        : (() => {
+            const tire = state.inventory.find((i) => i.id === payload.tireId);
+            if (!tire) return [];
+            return [
+              {
+                tireId: tire.id,
+                brand: tire.brand,
+                size: tire.size,
+                pairs: payload.pairs,
+                pricePerPair: payload.pricePerPair,
+                costPerPair: tire.purchasePrice,
+              },
+            ];
+          })();
+
+    if (rawItems.length === 0) return;
+    const primary = rawItems[0];
+    const totalPairs = rawItems.reduce((s, x) => s + x.pairs, 0);
+    const subtotal = rawItems.reduce((s, x) => s + x.pairs * x.pricePerPair, 0);
+    const discount = Math.max(0, Math.min(subtotal, payload.discount || 0));
+    const total = Math.max(0, subtotal - discount);
     const remaining = Math.max(0, total - payload.paid);
-    const costOfGoods = payload.pairs * tire.purchasePrice;
+    const costOfGoods = rawItems.reduce((s, x) => s + x.pairs * x.costPerPair, 0);
     const profit = total - costOfGoods;
     const receiptId = `RCP-${Math.floor(1000 + Math.random() * 9000)}`;
+    const itemsSummary = rawItems
+      .map((x) => `${x.pairs} جفت ${x.brand} ${x.size}`)
+      .join(' + ');
+    const avgPrice = totalPairs > 0 ? Math.round(total / totalPairs) : primary.pricePerPair;
+    const avgCost = totalPairs > 0 ? Math.round(costOfGoods / totalPairs) : primary.costPerPair;
 
     setState((prev) => {
-      const nextInventory = prev.inventory.map((i) =>
-        i.id === tire.id ? { ...i, pairs: Math.max(0, i.pairs - payload.pairs) } : i
-      );
+      const deductMap = new Map<string, number>();
+      rawItems.forEach((x) => {
+        if (x.tireId) {
+          deductMap.set(x.tireId, (deductMap.get(x.tireId) || 0) + x.pairs);
+        }
+      });
+      const nextInventory = prev.inventory.map((i) => {
+        const dec = deductMap.get(i.id);
+        return dec ? { ...i, pairs: Math.max(0, i.pairs - dec) } : i;
+      });
 
       const nextTransactions = [...prev.transactions];
       if (payload.paid > 0) {
@@ -294,7 +470,7 @@ export default function App() {
           id: makeId('tx'),
           type: 'income',
           amount: payload.paid,
-          description: `فروش ${payload.pairs} جفت ${tire.brand} ${tire.size}`,
+          description: `فروش ${itemsSummary}`,
           category: 'فروش کالا',
           partyName: payload.customerName,
           date: payload.date,
@@ -325,14 +501,41 @@ export default function App() {
             guardPhone: payload.guardPhone,
             plateNumber: payload.plateNumber,
             amount: remaining,
-            description: `مانده فروش ${payload.pairs} جفت ${tire.brand} ${tire.size}`,
+            description: `مانده فروش ${itemsSummary}`,
             updatedAt: payload.date,
+          });
+        }
+      }
+
+      // Auto-save customer name & phone into Customers directory
+      const nextCustomers = [...(prev.customers || [])];
+      if (payload.customerName.trim() && (payload.customerPhone || '').trim()) {
+        const cIdx = nextCustomers.findIndex(
+          (c) => c.name.trim().toLowerCase() === payload.customerName.trim().toLowerCase()
+        );
+        if (cIdx >= 0) {
+          nextCustomers[cIdx] = {
+            ...nextCustomers[cIdx],
+            phone: payload.customerPhone || nextCustomers[cIdx].phone,
+            guardPhone: payload.guardPhone || nextCustomers[cIdx].guardPhone,
+            plateNumber: payload.plateNumber || nextCustomers[cIdx].plateNumber,
+          };
+        } else {
+          nextCustomers.unshift({
+            id: makeId('cus'),
+            name: payload.customerName.trim(),
+            phone: payload.customerPhone!.trim(),
+            guardPhone: payload.guardPhone?.trim() || undefined,
+            plateNumber: payload.plateNumber?.trim() || undefined,
+            note: 'ذخیره خودکار از فروش',
+            createdAt: payload.date,
           });
         }
       }
 
       return {
         ...prev,
+        customers: nextCustomers,
         inventory: nextInventory,
         transactions: nextTransactions,
         receivables: nextReceivables,
@@ -343,11 +546,14 @@ export default function App() {
             customerPhone: payload.customerPhone,
             guardPhone: payload.guardPhone,
             plateNumber: payload.plateNumber,
-            brand: tire.brand,
-            size: tire.size,
-            pairs: payload.pairs,
-            pricePerPair: payload.pricePerPair,
-            costPerPair: tire.purchasePrice,
+            brand: rawItems.length > 1 ? `${primary.brand} (+${rawItems.length - 1})` : primary.brand,
+            size: rawItems.length > 1 ? 'چندقلمی' : primary.size,
+            pairs: totalPairs,
+            pricePerPair: avgPrice,
+            costPerPair: avgCost,
+            items: rawItems,
+            discount: discount > 0 ? discount : undefined,
+            note: payload.note?.trim() || undefined,
             total,
             paid: payload.paid,
             remaining,
@@ -365,8 +571,11 @@ export default function App() {
           amount: payload.paid,
           totalAmount: total,
           remainingAmount: remaining,
-          reason: `فروش لاستیک ${tire.brand}`,
-          itemsSummary: `${payload.pairs} جفت ${tire.brand} ${tire.size}`,
+          reason:
+            discount > 0
+              ? `فروش لاستیک (تخفیف: ${discount.toLocaleString('en-US')})`
+              : `فروش لاستیک ${primary.brand}`,
+          itemsSummary,
           date: payload.date,
         },
       };
@@ -374,6 +583,204 @@ export default function App() {
 
     notify('فروش ثبت شد و رسید آماده چاپ است');
     navigate('receipt');
+  };
+
+  const handleUpdateSale = (updated: SaleRecord) => {
+    setState((prev) => {
+      const old = prev.sales.find((s) => s.id === updated.id);
+      if (!old) return prev;
+      const remDelta = updated.remaining - old.remaining;
+      const nextReceivables = [...prev.receivables];
+      if (remDelta !== 0) {
+        const rIdx = nextReceivables.findIndex(
+          (r) => r.customerName.trim().toLowerCase() === updated.customerName.trim().toLowerCase()
+        );
+        if (rIdx >= 0) {
+          const nextAmt = Math.max(0, nextReceivables[rIdx].amount + remDelta);
+          if (nextAmt > 0) {
+            nextReceivables[rIdx] = { ...nextReceivables[rIdx], amount: nextAmt };
+          } else {
+            nextReceivables.splice(rIdx, 1);
+          }
+        } else if (remDelta > 0) {
+          nextReceivables.unshift({
+            id: makeId('rec'),
+            customerName: updated.customerName,
+            phone: updated.customerPhone,
+            guardPhone: updated.guardPhone,
+            plateNumber: updated.plateNumber,
+            amount: remDelta,
+            description: `مانده اصلاح‌شده فاکتور ${updated.brand}`,
+            updatedAt: getTodayISO(),
+          });
+        }
+      }
+      return {
+        ...prev,
+        sales: prev.sales.map((s) => (s.id === updated.id ? updated : s)),
+        receivables: nextReceivables,
+      };
+    });
+    notify('فاکتور فروش ویرایش شد');
+  };
+
+  const handleReturnSale = (id: string) => {
+    const target = state.sales.find((s) => s.id === id);
+    if (!target || target.returned) return;
+    const today = getTodayISO();
+
+    setState((prev) => {
+      const nextInventory = prev.inventory.map((inv) => {
+        if (target.items && target.items.length > 0) {
+          const match = target.items.filter((x) => x.tireId === inv.id);
+          if (match.length > 0) {
+            const add = match.reduce((s, x) => s + x.pairs, 0);
+            return { ...inv, pairs: inv.pairs + add };
+          }
+          return inv;
+        }
+        if (
+          inv.brand.toLowerCase() === target.brand.toLowerCase() &&
+          inv.size.toLowerCase() === target.size.toLowerCase()
+        ) {
+          return { ...inv, pairs: inv.pairs + target.pairs };
+        }
+        return inv;
+      });
+
+      const nextReceivables = [...prev.receivables];
+      if (target.remaining > 0) {
+        const rIdx = nextReceivables.findIndex(
+          (r) => r.customerName.trim().toLowerCase() === target.customerName.trim().toLowerCase()
+        );
+        if (rIdx >= 0) {
+          const nextAmt = Math.max(0, nextReceivables[rIdx].amount - target.remaining);
+          if (nextAmt > 0) {
+            nextReceivables[rIdx] = { ...nextReceivables[rIdx], amount: nextAmt };
+          } else {
+            nextReceivables.splice(rIdx, 1);
+          }
+        }
+      }
+
+      const nextTransactions = [...prev.transactions];
+      if (target.paid > 0) {
+        nextTransactions.unshift({
+          id: makeId('tx'),
+          type: 'expense',
+          amount: target.paid,
+          description: `مرجوعی فروش به ${target.customerName} (${target.pairs} جفت ${target.brand})`,
+          category: 'مرجوعی فروش',
+          partyName: target.customerName,
+          date: today,
+          createdAt: Date.now(),
+        });
+      }
+
+      return {
+        ...prev,
+        inventory: nextInventory,
+        receivables: nextReceivables,
+        transactions: nextTransactions,
+        sales: prev.sales.map((s) =>
+          s.id === id ? { ...s, returned: true, returnedAt: today } : s
+        ),
+      };
+    });
+
+    notify(`فاکتور «${target.customerName}» مرجوع و موجودی به انبار بازگردانده شد`);
+  };
+
+  const handleUpdatePurchase = (updated: PurchaseRecord) => {
+    setState((prev) => {
+      const old = prev.purchases.find((p) => p.id === updated.id);
+      if (!old) return prev;
+      const remDelta = updated.remaining - old.remaining;
+      const nextDebts = [...prev.debts];
+      if (remDelta !== 0) {
+        const dIdx = nextDebts.findIndex(
+          (d) => d.supplierName.trim().toLowerCase() === updated.supplierName.trim().toLowerCase()
+        );
+        if (dIdx >= 0) {
+          const nextAmt = Math.max(0, nextDebts[dIdx].amount + remDelta);
+          if (nextAmt > 0) {
+            nextDebts[dIdx] = { ...nextDebts[dIdx], amount: nextAmt };
+          } else {
+            nextDebts.splice(dIdx, 1);
+          }
+        } else if (remDelta > 0) {
+          nextDebts.unshift({
+            id: makeId('debt'),
+            supplierName: updated.supplierName,
+            amount: remDelta,
+            description: `مانده اصلاح‌شده خرید ${updated.brand}`,
+            updatedAt: getTodayISO(),
+          });
+        }
+      }
+      return {
+        ...prev,
+        purchases: prev.purchases.map((p) => (p.id === updated.id ? updated : p)),
+        debts: nextDebts,
+      };
+    });
+    notify('فاکتور خرید ویرایش شد');
+  };
+
+  const handleReturnPurchase = (id: string) => {
+    const target = state.purchases.find((p) => p.id === id);
+    if (!target || target.returned) return;
+    const today = getTodayISO();
+
+    setState((prev) => {
+      const nextInventory = prev.inventory.map((inv) =>
+        inv.brand.toLowerCase() === target.brand.toLowerCase() &&
+        inv.size.toLowerCase() === target.size.toLowerCase()
+          ? { ...inv, pairs: Math.max(0, inv.pairs - target.pairs) }
+          : inv
+      );
+
+      const nextDebts = [...prev.debts];
+      if (target.remaining > 0) {
+        const dIdx = nextDebts.findIndex(
+          (d) => d.supplierName.trim().toLowerCase() === target.supplierName.trim().toLowerCase()
+        );
+        if (dIdx >= 0) {
+          const nextAmt = Math.max(0, nextDebts[dIdx].amount - target.remaining);
+          if (nextAmt > 0) {
+            nextDebts[dIdx] = { ...nextDebts[dIdx], amount: nextAmt };
+          } else {
+            nextDebts.splice(dIdx, 1);
+          }
+        }
+      }
+
+      const nextTransactions = [...prev.transactions];
+      if (target.paid > 0) {
+        nextTransactions.unshift({
+          id: makeId('tx'),
+          type: 'income',
+          amount: target.paid,
+          description: `مرجوعی خرید به ${target.supplierName} (${target.pairs} جفت ${target.brand})`,
+          category: 'مرجوعی خرید',
+          partyName: target.supplierName,
+          date: today,
+          createdAt: Date.now(),
+        });
+      }
+
+      return {
+        ...prev,
+        inventory: nextInventory,
+        debts: nextDebts,
+        transactions: nextTransactions,
+        purchases: prev.purchases.map((p) =>
+          p.id === id ? { ...p, returned: true, returnedAt: today } : p
+        ),
+      };
+    });
+
+    notify(`خرید از «${target.supplierName}» مرجوع و موجودی انبار اصلاح شد`);
   };
 
   const handleNewTransaction = (payload: NewTransactionPayload) => {
@@ -439,7 +846,8 @@ export default function App() {
     supplierName: string,
     phone: string,
     amount: number,
-    description: string
+    description: string,
+    dueDate?: string
   ) => {
     setState((prev) => ({
       ...prev,
@@ -451,6 +859,7 @@ export default function App() {
           amount,
           description,
           updatedAt: getTodayISO(),
+          dueDate,
         },
         ...prev.debts,
       ],
@@ -507,24 +916,82 @@ export default function App() {
     phone: string,
     plateNumber: string,
     amount: number,
-    description: string
+    description: string,
+    dueDate?: string
   ) => {
+    setState((prev) => {
+      const nextCustomers = [...(prev.customers || [])];
+      if (customerName.trim() && phone.trim()) {
+        const cIdx = nextCustomers.findIndex(
+          (c) => c.name.trim().toLowerCase() === customerName.trim().toLowerCase()
+        );
+        if (cIdx >= 0) {
+          nextCustomers[cIdx] = {
+            ...nextCustomers[cIdx],
+            phone: phone.trim() || nextCustomers[cIdx].phone,
+            plateNumber: plateNumber.trim() || nextCustomers[cIdx].plateNumber,
+          };
+        } else {
+          nextCustomers.unshift({
+            id: makeId('cus'),
+            name: customerName.trim(),
+            phone: phone.trim(),
+            plateNumber: plateNumber.trim() || undefined,
+            note: 'ذخیره خودکار از طلب',
+            createdAt: getTodayISO(),
+          });
+        }
+      }
+      return {
+        ...prev,
+        customers: nextCustomers,
+        receivables: [
+          {
+            id: makeId('rec'),
+            customerName,
+            phone,
+            plateNumber,
+            amount,
+            description,
+            updatedAt: getTodayISO(),
+            dueDate,
+          },
+          ...prev.receivables,
+        ],
+      };
+    });
+    notify('طلب جدید اضافه شد');
+  };
+
+  const handleSaveCustomer = (customer: CustomerRecord, isNew: boolean) => {
     setState((prev) => ({
       ...prev,
-      receivables: [
-        {
-          id: makeId('rec'),
-          customerName,
-          phone,
-          plateNumber,
-          amount,
-          description,
-          updatedAt: getTodayISO(),
-        },
-        ...prev.receivables,
-      ],
+      customers: isNew
+        ? [customer, ...(prev.customers || [])]
+        : (prev.customers || []).map((c) => (c.id === customer.id ? customer : c)),
     }));
-    notify('طلب جدید اضافه شد');
+    notify(isNew ? `مشتری «${customer.name}» ذخیره شد` : `مشخصات «${customer.name}» بروزرسانی شد`);
+  };
+
+  const handleDeleteCustomer = (id: string) => {
+    setState((prev) => {
+      const target = (prev.customers || []).find((c) => c.id === id);
+      if (!target) return prev;
+      const trashItem: TrashItem = {
+        id: makeId('trash'),
+        kind: 'customer',
+        label: target.name,
+        summary: `شماره: ${target.phone}${target.plateNumber ? ` · پلاک: ${target.plateNumber}` : ''}`,
+        deletedAt: new Date().toISOString(),
+        payload: target,
+      };
+      return {
+        ...prev,
+        customers: (prev.customers || []).filter((c) => c.id !== id),
+        trash: [trashItem, ...prev.trash],
+      };
+    });
+    notify('مشتری به سطل زباله منتقل شد');
   };
 
   const handleSaveTire = (item: TireItem, isNew: boolean) => {
@@ -604,6 +1071,32 @@ export default function App() {
             inventory: exists ? prev.inventory : [item, ...prev.inventory],
           };
         }
+        case 'customer': {
+          const item = entry.payload as CustomerRecord;
+          const list = prev.customers || [];
+          const exists = list.some((c) => c.id === item.id);
+          return {
+            ...prev,
+            trash: nextTrash,
+            customers: exists ? list : [item, ...list],
+          };
+        }
+        case 'photo': {
+          const data = entry.payload as DeletedPhotoPayload;
+          if (data.isCustom && data.photo) {
+            const exists = prev.customPhotos.some((p) => p.id === data.photo!.id);
+            return {
+              ...prev,
+              trash: nextTrash,
+              customPhotos: exists ? prev.customPhotos : [data.photo, ...prev.customPhotos],
+            };
+          }
+          return {
+            ...prev,
+            trash: nextTrash,
+            hiddenPhotoIds: prev.hiddenPhotoIds.filter((id) => id !== data.id),
+          };
+        }
         default:
           return { ...prev, trash: nextTrash };
       }
@@ -635,6 +1128,16 @@ export default function App() {
         ...prev.photoMeta,
         [photoId]: meta,
       },
+      customPhotos: prev.customPhotos.map((p) =>
+        p.id === photoId
+          ? {
+              ...p,
+              brand: meta.brand,
+              size: meta.size || p.size,
+              label: meta.label || p.label,
+            }
+          : p
+      ),
       inventory: applyToInventory
         ? prev.inventory.map((item) =>
             item.brand.trim().toLowerCase() === brandLower
@@ -648,6 +1151,53 @@ export default function App() {
         ? `برند «${meta.brand}» ذخیره شد و عکس در لیست موجودی اعمال گردید`
         : `مشخصات برند «${meta.brand}» ذخیره شد`
     );
+  };
+
+  const handleAddCustomPhotos = (photos: CustomTirePhoto[], applyToInventory: boolean) => {
+    const first = photos[0];
+    setState((prev) => ({
+      ...prev,
+      customPhotos: [...photos, ...prev.customPhotos],
+      inventory:
+        applyToInventory && first
+          ? prev.inventory.map((item) =>
+              item.brand.trim().toLowerCase() === first.brand.trim().toLowerCase()
+                ? { ...item, image: first.src }
+                : item
+            )
+          : prev.inventory,
+    }));
+    notify(`${photos.length} عکس جدید به گالری اضافه شد`);
+  };
+
+  const handleDeletePhoto = (photo: TireCatalogPhoto, label: string) => {
+    setState((prev) => {
+      const customMatch = prev.customPhotos.find((p) => p.id === photo.id);
+      const payload: DeletedPhotoPayload = customMatch
+        ? { id: photo.id, isCustom: true, photo: customMatch }
+        : { id: photo.id, isCustom: false };
+
+      const trashItem: TrashItem = {
+        id: makeId('trash'),
+        kind: 'photo',
+        label: label || photo.label,
+        summary: `${photo.brand} · ${photo.size}`,
+        deletedAt: new Date().toISOString(),
+        payload,
+      };
+
+      return {
+        ...prev,
+        customPhotos: customMatch
+          ? prev.customPhotos.filter((p) => p.id !== photo.id)
+          : prev.customPhotos,
+        hiddenPhotoIds: customMatch
+          ? prev.hiddenPhotoIds
+          : Array.from(new Set([...prev.hiddenPhotoIds, photo.id])),
+        trash: [trashItem, ...prev.trash],
+      };
+    });
+    notify('عکس به سطل زباله منتقل شد');
   };
 
   // Optional 4-digit PIN lock screen
@@ -669,14 +1219,11 @@ export default function App() {
         onClick={() => navigate('profile')}
         className="p-4 flex items-center gap-3 border-b border-white/12 hover:bg-white/5 transition-colors text-right cursor-pointer"
       >
-        <div className="w-11 h-11 rounded-full overflow-hidden border-2 border-white/25 shrink-0">
-          <ImageWithFallback
-            src={APP_IMAGES.ownerAvatar}
-            alt={state.profile.name}
-            fallbackKind="avatar"
-            className="w-full h-full object-cover"
-          />
-        </div>
+        <ProfileAvatar
+          avatarUrl={state.profile.avatarUrl}
+          alt={state.profile.name}
+          className="w-11 h-11 rounded-full border-2 border-white/25 shrink-0"
+        />
         <div className="min-w-0">
           <p className="text-sm font-extrabold text-white truncate">{state.profile.name}</p>
           <p className="text-[11px] text-[var(--text-on-dark-muted)] truncate">
@@ -687,7 +1234,7 @@ export default function App() {
 
       {/* Nav links */}
       <nav className="flex-1 overflow-y-auto p-3 space-y-5">
-        {NAV_GROUPS.map((group) => (
+        {buildNavGroups(state.settings.language || 'fa').map((group) => (
           <div key={group.title}>
             <p className="px-3 mb-2 text-[11px] font-semibold text-[var(--text-on-dark-muted)]/80">
               {group.title}
@@ -767,15 +1314,28 @@ export default function App() {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Compact Mobile Top Header */}
-        <header className="lg:hidden sticky top-0 z-30 h-14 px-4 glass-dark border-b border-white/12 flex items-center justify-between gap-3 no-print">
-          <button
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-white hover:bg-white/10 cursor-pointer"
-            aria-label="باز کردن منو"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
+        <header className="lg:hidden sticky top-0 z-30 h-14 px-4 glass-dark border-b border-white/12 flex items-center justify-between gap-2 no-print">
+          <div className="flex items-center gap-1">
+            {page !== 'dashboard' && (
+              <button
+                type="button"
+                onClick={handleGoBackInApp}
+                className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-white hover:bg-white/10 cursor-pointer"
+                aria-label="بازگشت"
+                title="بازگشت به صفحه قبلی"
+              >
+                <ArrowRight className="w-5 h-5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-white hover:bg-white/10 cursor-pointer"
+              aria-label="باز کردن منو"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+          </div>
 
           <button
             type="button"
@@ -788,14 +1348,13 @@ export default function App() {
           <button
             type="button"
             onClick={() => navigate('profile')}
-            className="w-9 h-9 rounded-full overflow-hidden border border-white/30 shrink-0 cursor-pointer"
+            className="w-9 h-9 rounded-full overflow-hidden shrink-0 cursor-pointer"
             aria-label="پروفایل کاربری"
           >
-            <ImageWithFallback
-              src={APP_IMAGES.ownerAvatar}
+            <ProfileAvatar
+              avatarUrl={state.profile.avatarUrl}
               alt={state.profile.name}
-              fallbackKind="avatar"
-              className="w-full h-full object-cover"
+              className="w-9 h-9 rounded-full border border-white/30"
             />
           </button>
         </header>
@@ -813,6 +1372,8 @@ export default function App() {
             <PurchasePage
               state={state}
               onSubmit={handlePurchase}
+              onUpdatePurchase={handleUpdatePurchase}
+              onReturnPurchase={handleReturnPurchase}
               onOpenPhotos={openPhotos}
               onDeletePurchase={(id) => {
                 setState((prev) => {
@@ -841,7 +1402,10 @@ export default function App() {
             <SalePage
               state={state}
               onSubmit={handleSale}
+              onUpdateSale={handleUpdateSale}
+              onReturnSale={handleReturnSale}
               onOpenPhotos={openPhotos}
+              onNotify={notify}
               onDeleteSale={(id) => {
                 setState((prev) => {
                   const target = prev.sales.find((s) => s.id === id);
@@ -864,6 +1428,10 @@ export default function App() {
                 notify('سابقه فروش به سطل زباله منتقل شد');
               }}
               onOpenSaleReceipt={(sale: SaleRecord) => {
+                const itemsSummary =
+                  sale.items && sale.items.length > 0
+                    ? sale.items.map((x) => `${x.pairs} جفت ${x.brand} ${x.size}`).join(' + ')
+                    : `${sale.pairs} جفت ${sale.brand} ${sale.size}`;
                 setState((prev) => ({
                   ...prev,
                   lastReceipt: {
@@ -875,8 +1443,11 @@ export default function App() {
                     amount: sale.paid,
                     totalAmount: sale.total,
                     remainingAmount: sale.remaining,
-                    reason: `فروش لاستیک ${sale.brand}`,
-                    itemsSummary: `${sale.pairs} جفت ${sale.brand} ${sale.size}`,
+                    reason:
+                      sale.discount && sale.discount > 0
+                        ? `فروش لاستیک (تخفیف: ${sale.discount.toLocaleString('en-US')})`
+                        : `فروش لاستیک ${sale.brand}`,
+                    itemsSummary,
                     date: sale.date,
                   },
                 }));
@@ -887,11 +1458,20 @@ export default function App() {
           {page === 'receipt' && (
             <ReceiptPage state={state} onNavigate={navigate} onNotify={notify} />
           )}
+          {page === 'customers' && (
+            <CustomersPage
+              state={state}
+              onSaveCustomer={handleSaveCustomer}
+              onDeleteCustomer={handleDeleteCustomer}
+              onNotify={notify}
+            />
+          )}
           {page === 'debts' && (
             <DebtsPage
               state={state}
               onPayDebt={handlePayDebt}
               onAddDebt={handleAddDebt}
+              onNotify={notify}
               onDeleteDebt={(id) => {
                 setState((prev) => {
                   const target = prev.debts.find((d) => d.id === id);
@@ -920,6 +1500,7 @@ export default function App() {
               state={state}
               onCollect={handleCollectReceivable}
               onAddReceivable={handleAddReceivable}
+              onNotify={notify}
               onDeleteReceivable={(id) => {
                 setState((prev) => {
                   const target = prev.receivables.find((r) => r.id === id);
@@ -1052,6 +1633,9 @@ export default function App() {
               initialPhotoId={initialPhotoId}
               onClearInitialPhoto={() => setInitialPhotoId(null)}
               onSavePhotoMeta={handleSavePhotoMeta}
+              onAddCustomPhotos={handleAddCustomPhotos}
+              onDeletePhoto={handleDeletePhoto}
+              onNotify={notify}
             />
           )}
           {page === 'backup' && (
@@ -1083,7 +1667,7 @@ export default function App() {
         <div className="fixed bottom-3 inset-x-0 lg:right-64 xl:right-72 z-30 flex justify-center px-3 pointer-events-none no-print">
           <div className="w-full max-w-md pointer-events-auto">
             <GlassMenuBar
-              items={GLASS_DOCK_ITEMS}
+              items={buildDockItems(state.settings.language || 'fa')}
               activeId={page}
               onSelect={navigate}
               styleVariant={state.settings.menuStyle}
@@ -1093,11 +1677,18 @@ export default function App() {
         </div>
       </div>
 
+      {/* In-App PDF & Print Preview Modal */}
+      <ReportPreviewModal
+        preview={reportPreview}
+        onClose={() => setReportPreview(null)}
+        onNotify={notify}
+      />
+
       {/* Toast Notification */}
       {toast && (
-        <div className="fixed top-16 lg:top-6 left-1/2 -translate-x-1/2 z-50 rounded-2xl bg-emerald-600 text-white px-5 py-3 shadow-xl flex items-center gap-2 text-sm font-bold whitespace-nowrap no-print">
+        <div className="fixed top-16 lg:top-6 left-1/2 -translate-x-1/2 z-[80] rounded-2xl bg-emerald-600 text-white px-5 py-3 shadow-xl flex items-center gap-2 text-sm font-bold max-w-[92vw] text-center no-print">
           <CheckCircle2 className="w-5 h-5 shrink-0" />
-          {toast}
+          <span>{toast}</span>
         </div>
       )}
     </div>

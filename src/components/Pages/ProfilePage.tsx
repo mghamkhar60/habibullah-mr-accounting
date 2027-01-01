@@ -1,6 +1,7 @@
-import { FormEvent, useState } from 'react';
+import { ChangeEvent, FormEvent, useRef, useState } from 'react';
 import {
   Archive,
+  Camera,
   Check,
   CloudUpload,
   Copy,
@@ -12,13 +13,14 @@ import {
   MessageCircle,
   Pencil,
   Phone,
+  RotateCcw,
   Settings,
   Trash2,
   UserRound,
 } from 'lucide-react';
 import { AppState, PageId, UserProfile } from '../../types';
-import { APP_IMAGES } from '../../assets';
-import { ImageWithFallback } from '../ImageWithFallback';
+import { compressImageFile } from '../../utils/imageUpload';
+import { ProfileAvatar } from '../ProfileAvatar';
 import { Modal } from '../Modal';
 
 interface ProfilePageProps {
@@ -45,6 +47,33 @@ export function ProfilePage({
   const [draft, setDraft] = useState<UserProfile>(profile);
   const [showAbout, setShowAbout] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+
+  const handleAvatarSelected = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingAvatar(true);
+    try {
+      const dataUrl = await compressImageFile(file);
+      onUpdateProfile({
+        ...profile,
+        avatarUrl: dataUrl,
+      });
+    } catch {
+      // Silently ignore invalid image files
+    } finally {
+      setUploadingAvatar(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleResetAvatarToLogo = () => {
+    onUpdateProfile({
+      ...profile,
+      avatarUrl: undefined,
+    });
+  };
 
   const handleCopy = async (key: string, value: string) => {
     try {
@@ -88,13 +117,30 @@ export function ProfilePage({
     <div className="max-w-xl mx-auto space-y-4">
       {/* Header Card */}
       <div className="glass-dark rounded-3xl p-6 text-center space-y-3">
-        <div className="w-24 h-24 mx-auto rounded-full overflow-hidden border-4 border-white/25 shadow-xl">
-          <ImageWithFallback
-            src={APP_IMAGES.ownerAvatar}
+        <input
+          ref={avatarInputRef}
+          type="file"
+          accept="image/*"
+          onChange={handleAvatarSelected}
+          className="hidden"
+        />
+        <div className="relative w-24 h-24 mx-auto">
+          <ProfileAvatar
+            avatarUrl={profile.avatarUrl}
             alt={profile.name}
-            fallbackKind="avatar"
-            className="w-full h-full object-cover"
+            size="xl"
+            className="w-24 h-24 border-4 border-white/25 shadow-xl"
           />
+          <button
+            type="button"
+            disabled={uploadingAvatar}
+            onClick={() => avatarInputRef.current?.click()}
+            className="absolute -bottom-1 -left-1 w-9 h-9 rounded-full bg-cyan-500 hover:bg-cyan-400 text-slate-950 border-2 border-slate-900 shadow-lg flex items-center justify-center cursor-pointer disabled:opacity-60"
+            title="انتخاب عکس پروفایل"
+            aria-label="انتخاب عکس پروفایل"
+          >
+            <Camera className="w-4 h-4" />
+          </button>
         </div>
         <div>
           <h2 className="text-xl font-extrabold text-white">{profile.name}</h2>
@@ -103,17 +149,42 @@ export function ProfilePage({
             {profile.phone}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setDraft(profile);
-            setEditing(true);
-          }}
-          className="btn-primary h-10 px-5 rounded-xl text-sm font-bold inline-flex items-center gap-2 cursor-pointer"
-        >
-          <Pencil className="w-4 h-4" />
-          ویرایش اطلاعات
-        </button>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <button
+            type="button"
+            disabled={uploadingAvatar}
+            onClick={() => avatarInputRef.current?.click()}
+            className="h-10 px-4 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+          >
+            <Camera className="w-4 h-4 text-cyan-300" />
+            {uploadingAvatar
+              ? 'در حال بارگذاری...'
+              : profile.avatarUrl
+              ? 'تغییر عکس پروفایل'
+              : 'افزودن عکس پروفایل'}
+          </button>
+          {profile.avatarUrl && (
+            <button
+              type="button"
+              onClick={handleResetAvatarToLogo}
+              className="h-10 px-3.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/30 text-rose-100 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              لوگوی MR
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setDraft(profile);
+              setEditing(true);
+            }}
+            className="btn-primary h-10 px-5 rounded-xl text-sm font-bold inline-flex items-center gap-2 cursor-pointer"
+          >
+            <Pencil className="w-4 h-4" />
+            ویرایش اطلاعات
+          </button>
+        </div>
       </div>
 
       {/* Menu rows */}

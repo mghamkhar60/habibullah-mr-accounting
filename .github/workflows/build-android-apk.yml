@@ -37,20 +37,253 @@ jobs:
       - name: Build web application
         run: npm run build
 
-      - name: Install Capacitor
-        run: npm install --no-save --package-lock=false @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+      - name: Install Capacitor & Native Plugins
+        run: |
+          npm install --no-save --package-lock=false \
+            @capacitor/core@7 \
+            @capacitor/cli@7 \
+            @capacitor/android@7 \
+            @capacitor/app@7 \
+            @capacitor/filesystem@7 \
+            @capacitor/share@7
 
-      - name: Create Android project
+      - name: Create Android project & configure permissions
         run: |
           cat > capacitor.config.json <<'EOF'
           {
             "appId": "com.habibullah.mraccounting",
             "appName": "دفتر مالی MR",
-            "webDir": "dist"
+            "webDir": "dist",
+            "android": {
+              "allowMixedContent": true,
+              "captureInput": true
+            }
           }
           EOF
           npx cap add android
           npx cap sync android
+
+          node -e '
+            const fs = require("fs");
+            const manifestPath = "android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(manifestPath, "utf8");
+            const perms = `
+              <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+              <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+              <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+              <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+              <uses-permission android:name="android.permission.CAMERA" />
+              <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+              <queries>
+                <package android:name="ru.a402d.rawbtprinter" />
+                <intent>
+                  <action android:name="android.intent.action.VIEW" />
+                  <data android:scheme="rawbt" />
+                </intent>
+                <intent>
+                  <action android:name="android.intent.action.SEND" />
+                  <data android:mimeType="*/*" />
+                </intent>
+              </queries>
+            `;
+            if (!xml.includes("android.permission.BLUETOOTH_CONNECT")) {
+              xml = xml.replace("</manifest>", perms + "\n</manifest>");
+            }
+            if (!xml.includes("requestLegacyExternalStorage")) {
+              xml = xml.replace("<application", "<application android:requestLegacyExternalStorage=\"true\"");
+            }
+            fs.writeFileSync(manifestPath, xml, "utf8");
+            console.log("AndroidManifest.xml updated with Bluetooth, Media, Storage & RawBT intents.");
+          '
+
+      - name: Add Native Bluetooth SPP Thermal Printer Plugin
+        run: |
+          mkdir -p android/app/src/main/java/com/habibullah/mraccounting
+          cat > android/app/src/main/java/com/habibullah/mraccounting/BluetoothPrinterPlugin.java <<'EOF'
+          package com.habibullah.mraccounting;
+
+          import android.Manifest;
+          import android.bluetooth.BluetoothAdapter;
+          import android.bluetooth.BluetoothDevice;
+          import android.bluetooth.BluetoothSocket;
+          import android.content.pm.PackageManager;
+          import android.os.Build;
+          import android.util.Base64;
+          import androidx.core.app.ActivityCompat;
+          import com.getcapacitor.JSArray;
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.PermissionState;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+          import com.getcapacitor.annotation.Permission;
+          import com.getcapacitor.annotation.PermissionCallback;
+          import java.io.OutputStream;
+          import java.util.Set;
+          import java.util.UUID;
+
+          @CapacitorPlugin(
+              name = "BluetoothPrinter",
+              permissions = {
+                  @Permission(
+                      alias = "bluetooth",
+                      strings = {
+                          Manifest.permission.BLUETOOTH_CONNECT,
+                          Manifest.permission.BLUETOOTH_SCAN
+                      }
+                  )
+              }
+          )
+          public class BluetoothPrinterPlugin extends Plugin {
+              private static final UUID SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
+
+              private boolean hasConnectPermission() {
+                  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true;
+                  return ActivityCompat.checkSelfPermission(getContext(), Manifest.permission.BLUETOOTH_CONNECT)
+                      == PackageManager.PERMISSION_GRANTED;
+              }
+
+              @PluginMethod
+              public void requestPermissions(PluginCall call) {
+                  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || hasConnectPermission()) {
+                      JSObject res = new JSObject();
+                      res.put("granted", true);
+                      call.resolve(res);
+                      return;
+                  }
+                  requestPermissionForAlias("bluetooth", call, "bluetoothPermsCallback");
+              }
+
+              @PermissionCallback
+              private void bluetoothPermsCallback(PluginCall call) {
+                  boolean granted = getPermissionState("bluetooth") == PermissionState.GRANTED || hasConnectPermission();
+                  JSObject res = new JSObject();
+                  res.put("granted", granted);
+                  call.resolve(res);
+              }
+
+              @PluginMethod
+              public void listPairedDevices(PluginCall call) {
+                  if (!hasConnectPermission()) {
+                      call.reject("دسترسی بلوتوث داده نشده است. لطفاً مجوز دستگاه‌های نزدیک را تایید کنید.");
+                      return;
+                  }
+                  BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+                  if (adapter == null) {
+                      call.reject("این گوشی از بلوتوث پشتیبانی نمی‌کند.");
+                      return;
+                  }
+                  if (!adapter.isEnabled()) {
+                      call.reject("بلوتوث گوشی خاموش است. لطفاً بلوتوث را روشن کنید.");
+                      return;
+                  }
+                  JSArray devices = new JSArray();
+                  try {
+                      Set<BluetoothDevice> bonded = adapter.getBondedDevices();
+                      if (bonded != null) {
+                          for (BluetoothDevice d : bonded) {
+                              JSObject obj = new JSObject();
+                              String name = d.getName();
+                              obj.put("name", (name != null && !name.trim().isEmpty()) ? name : "پرینتر بلوتوثی");
+                              obj.put("address", d.getAddress());
+                              devices.put(obj);
+                          }
+                      }
+                  } catch (SecurityException ex) {
+                      call.reject("خطای مجوز بلوتوث: " + ex.getMessage());
+                      return;
+                  }
+                  JSObject result = new JSObject();
+                  result.put("devices", devices);
+                  call.resolve(result);
+              }
+
+              @PluginMethod
+              public void printBase64(PluginCall call) {
+                  final String address = call.getString("address", "");
+                  final String base64 = call.getString("base64", "");
+                  if (address == null || address.trim().isEmpty()) {
+                      call.reject("آدرس پرینتر انتخاب نشده است.");
+                      return;
+                  }
+                  if (base64 == null || base64.trim().isEmpty()) {
+                      call.reject("داده چاپ خالی است.");
+                      return;
+                  }
+                  if (!hasConnectPermission()) {
+                      call.reject("دسترسی بلوتوث داده نشده است.");
+                      return;
+                  }
+                  final BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+                  if (adapter == null || !adapter.isEnabled()) {
+                      call.reject("بلوتوث گوشی خاموش است یا در دسترس نیست.");
+                      return;
+                  }
+
+                  new Thread(() -> {
+                      BluetoothSocket socket = null;
+                      OutputStream out = null;
+                      try {
+                          byte[] payload = Base64.decode(base64, Base64.DEFAULT);
+                          if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                              ActivityCompat.checkSelfPermission(getContext(), Manifest.permission.BLUETOOTH_SCAN)
+                                  == PackageManager.PERMISSION_GRANTED) {
+                              adapter.cancelDiscovery();
+                          }
+                          BluetoothDevice device = adapter.getRemoteDevice(address.trim());
+                          socket = device.createRfcommSocketToServiceRecord(SPP_UUID);
+                          socket.connect();
+                          out = socket.getOutputStream();
+
+                          int chunkSize = 1024;
+                          for (int offset = 0; offset < payload.length; offset += chunkSize) {
+                              int len = Math.min(chunkSize, payload.length - offset);
+                              out.write(payload, offset, len);
+                              out.flush();
+                              Thread.sleep(12);
+                          }
+                          Thread.sleep(180);
+                          JSObject res = new JSObject();
+                          res.put("ok", true);
+                          call.resolve(res);
+                      } catch (Exception ex) {
+                          call.reject("اتصال یا چاپ با پرینتر ناموفق بود: " + ex.getMessage());
+                      } finally {
+                          try { if (out != null) out.close(); } catch (Exception ignored) {}
+                          try { if (socket != null) socket.close(); } catch (Exception ignored) {}
+                      }
+                  }).start();
+              }
+          }
+          EOF
+
+          node -e '
+            const fs = require("fs");
+            const mainPath = "android/app/src/main/java/com/habibullah/mraccounting/MainActivity.java";
+            let java = fs.readFileSync(mainPath, "utf8");
+            if (!java.includes("BluetoothPrinterPlugin")) {
+              if (!java.includes("import android.os.Bundle;")) {
+                java = java.replace("import com.getcapacitor.BridgeActivity;", "import android.os.Bundle;\nimport com.getcapacitor.BridgeActivity;");
+              }
+              if (java.includes("super.onCreate(savedInstanceState);")) {
+                java = java.replace(
+                  "super.onCreate(savedInstanceState);",
+                  "registerPlugin(BluetoothPrinterPlugin.class);\n        super.onCreate(savedInstanceState);"
+                );
+              } else {
+                java = java.replace(
+                  "public class MainActivity extends BridgeActivity {}",
+                  "public class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(BluetoothPrinterPlugin.class);\n        super.onCreate(savedInstanceState);\n    }\n}"
+                );
+              }
+              fs.writeFileSync(mainPath, java, "utf8");
+              console.log("MainActivity.java updated to register BluetoothPrinterPlugin.");
+            }
+          '
+
 
       - name: Build APK
         working-directory: android

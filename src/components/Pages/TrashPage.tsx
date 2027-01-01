@@ -3,12 +3,14 @@ import {
   ArrowDownLeft,
   CreditCard,
   Handshake,
+  Images,
   Package,
   RotateCcw,
   Search,
   ShoppingCart,
   Store,
   Trash2,
+  Users,
 } from 'lucide-react';
 import { AppState, TrashItem, TrashItemKind } from '../../types';
 import { formatDate, formatMoney } from '../../utils/format';
@@ -29,6 +31,8 @@ const KIND_LABELS: Record<TrashItemKind, string> = {
   debt: 'بدهی',
   receivable: 'طلب',
   inventory: 'انبار',
+  customer: 'مشتری',
+  photo: 'عکس لاستیک',
 };
 
 const KIND_STYLES: Record<TrashItemKind, { bg: string; icon: typeof Trash2 }> = {
@@ -38,6 +42,8 @@ const KIND_STYLES: Record<TrashItemKind, { bg: string; icon: typeof Trash2 }> = 
   debt: { bg: 'bg-rose-600', icon: CreditCard },
   receivable: { bg: 'bg-indigo-600', icon: Handshake },
   inventory: { bg: 'bg-amber-600', icon: Package },
+  customer: { bg: 'bg-violet-600', icon: Users },
+  photo: { bg: 'bg-cyan-600', icon: Images },
 };
 
 type FilterTab = 'all' | TrashItemKind;
@@ -104,6 +110,8 @@ export function TrashPage({
               { id: 'debt' as FilterTab, label: 'بدهی' },
               { id: 'receivable' as FilterTab, label: 'طلب' },
               { id: 'inventory' as FilterTab, label: 'انبار' },
+              { id: 'customer' as FilterTab, label: 'مشتریان' },
+              { id: 'photo' as FilterTab, label: 'عکس‌ها' },
             ]}
             activeId={filter}
             onSelect={setFilter}

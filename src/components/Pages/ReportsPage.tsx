@@ -31,6 +31,7 @@ import {
 } from '../../utils/printReport';
 import { SummaryDonutChart, WeeklyBarChart } from '../Charts';
 import { GlassTabBar } from '../GlassMenuBar';
+import { ShamsiDateInput } from '../ShamsiDateInput';
 
 interface ReportsPageProps {
   state: AppState;
@@ -54,23 +55,59 @@ const PERIOD_LABELS: Record<ReportPeriod, string> = {
 };
 
 export function ReportsPage({ state, onNotify }: ReportsPageProps) {
-  const { currency, dateSystem, appName } = state.settings;
+  const { currency, dateSystem, appName, exchangeRates } = state.settings;
   const [category, setCategory] = useState<ReportCategory>('sales');
   const [period, setPeriod] = useState<ReportPeriod>('all');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+
+  const hasCustomRange = Boolean(fromDate || toDate);
+
+  const matchDateFilter = (iso: string) => {
+    if (hasCustomRange) {
+      if (fromDate && iso < fromDate) return false;
+      if (toDate && iso > toDate) return false;
+      return true;
+    }
+    return isInPeriod(iso, period, dateSystem);
+  };
+
+  const rangeLabel = hasCustomRange
+    ? `${fromDate ? formatDate(fromDate, dateSystem) : 'ابتدا'} تا ${
+        toDate ? formatDate(toDate, dateSystem) : 'امروز'
+      }`
+    : PERIOD_LABELS[period];
 
   const periodTx = useMemo(
-    () => state.transactions.filter((t) => isInPeriod(t.date, period, dateSystem)),
-    [state.transactions, period, dateSystem]
+    () => state.transactions.filter((t) => matchDateFilter(t.date)),
+    [state.transactions, period, dateSystem, fromDate, toDate]
   );
 
   const periodSales = useMemo(
-    () => state.sales.filter((s) => isInPeriod(s.date, period, dateSystem)),
-    [state.sales, period, dateSystem]
+    () => state.sales.filter((s) => matchDateFilter(s.date)),
+    [state.sales, period, dateSystem, fromDate, toDate]
   );
 
   const periodPurchases = useMemo(
-    () => state.purchases.filter((p) => isInPeriod(p.date, period, dateSystem)),
-    [state.purchases, period, dateSystem]
+    () => state.purchases.filter((p) => matchDateFilter(p.date)),
+    [state.purchases, period, dateSystem, fromDate, toDate]
+  );
+
+  const activeSales = useMemo(() => periodSales.filter((s) => !s.returned), [periodSales]);
+  const activePurchases = useMemo(
+    () => periodPurchases.filter((p) => !p.returned),
+    [periodPurchases]
+  );
+
+  const salesTotals = useMemo(
+    () => ({
+      pairs: activeSales.reduce((s, x) => s + x.pairs, 0),
+      total: activeSales.reduce((s, x) => s + x.total, 0),
+      paid: activeSales.reduce((s, x) => s + x.paid, 0),
+      remaining: activeSales.reduce((s, x) => s + x.remaining, 0),
+      profit: activeSales.reduce((s, x) => s + x.profit, 0),
+    }),
+    [activeSales]
   );
 
   const summary = useMemo(() => {
@@ -80,32 +117,35 @@ export function ReportsPage({ state, onNotify }: ReportsPageProps) {
     const expense = periodTx
       .filter((t) => t.type === 'expense')
       .reduce((s, t) => s + t.amount, 0);
-    const cog = periodTx
-      .filter((t) => t.type === 'income' && t.costOfGoods)
-      .reduce((s, t) => s + (t.costOfGoods || 0), 0);
-    const profit = cog > 0 ? income - cog : income - expense;
-    return { income, expense, profit, balance: income - expense };
-  }, [periodTx]);
-
-  const salesTotals = useMemo(
-    () => ({
-      pairs: periodSales.reduce((s, x) => s + x.pairs, 0),
-      total: periodSales.reduce((s, x) => s + x.total, 0),
-      paid: periodSales.reduce((s, x) => s + x.paid, 0),
-      remaining: periodSales.reduce((s, x) => s + x.remaining, 0),
-      profit: periodSales.reduce((s, x) => s + x.profit, 0),
-    }),
-    [periodSales]
-  );
+    const shopExpenses = periodTx
+      .filter(
+        (t) =>
+          t.type === 'expense' &&
+          t.category !== 'خرید جنس' &&
+          t.category !== 'پرداخت بدهی' &&
+          t.category !== 'مرجوعی فروش'
+      )
+      .reduce((s, t) => s + t.amount, 0);
+    const grossSalesProfit = salesTotals.profit;
+    const netProfit = grossSalesProfit - shopExpenses;
+    return {
+      income,
+      expense,
+      shopExpenses,
+      grossSalesProfit,
+      netProfit,
+      balance: income - expense,
+    };
+  }, [periodTx, salesTotals.profit]);
 
   const purchaseTotals = useMemo(
     () => ({
-      pairs: periodPurchases.reduce((s, x) => s + x.pairs, 0),
-      total: periodPurchases.reduce((s, x) => s + x.total, 0),
-      paid: periodPurchases.reduce((s, x) => s + x.paid, 0),
-      remaining: periodPurchases.reduce((s, x) => s + x.remaining, 0),
+      pairs: activePurchases.reduce((s, x) => s + x.pairs, 0),
+      total: activePurchases.reduce((s, x) => s + x.total, 0),
+      paid: activePurchases.reduce((s, x) => s + x.paid, 0),
+      remaining: activePurchases.reduce((s, x) => s + x.remaining, 0),
     }),
-    [periodPurchases]
+    [activePurchases]
   );
 
   const debtsTotal = useMemo(
@@ -137,8 +177,12 @@ export function ReportsPage({ state, onNotify }: ReportsPageProps) {
   }, [state.transactions]);
 
   const handleExcel = () => {
-    exportExcel(state);
-    onNotify('فایل Excel با موفقیت دانلود شد');
+    const res = exportExcel(state);
+    onNotify(
+      res.ok
+        ? 'فایل Excel آماده و برای دانلود ارسال شد'
+        : 'مرورگر دانلود را مسدود کرد — از بخش پشتیبان‌گیری برای اشتراک‌گذاری فایل Excel استفاده کنید'
+    );
   };
 
   const handleSectionPDF = () => {
@@ -159,7 +203,7 @@ export function ReportsPage({ state, onNotify }: ReportsPageProps) {
         printInventoryPDF(state, state.inventory);
         break;
       case 'profit_loss':
-        printTransactionsPDF(state, periodTx, PERIOD_LABELS[period]);
+        printTransactionsPDF(state, periodTx, rangeLabel);
         break;
     }
     onNotify('صفحه خروجی PDF / چاپ آماده شد');
@@ -173,46 +217,47 @@ export function ReportsPage({ state, onNotify }: ReportsPageProps) {
   const kpiCards = (() => {
     if (category === 'sales') {
       return [
-        { label: 'جمع کل فروش', value: formatMoney(salesTotals.total, currency), tone: 'text-sky-700' },
-        { label: 'پرداخت / رسید', value: formatMoney(salesTotals.paid, currency), tone: 'text-emerald-700' },
-        { label: 'مانده طلب', value: formatMoney(salesTotals.remaining, currency), tone: 'text-rose-700' },
-        { label: 'سود کل', value: formatMoney(salesTotals.profit, currency), tone: 'text-indigo-700' },
+        { label: 'جمع کل فروش', value: formatMoney(salesTotals.total, currency, exchangeRates), tone: 'text-sky-700' },
+        { label: 'پرداخت / رسید', value: formatMoney(salesTotals.paid, currency, exchangeRates), tone: 'text-emerald-700' },
+        { label: 'مانده طلب', value: formatMoney(salesTotals.remaining, currency, exchangeRates), tone: 'text-rose-700' },
+        { label: 'سود کل', value: formatMoney(salesTotals.profit, currency, exchangeRates), tone: 'text-indigo-700' },
       ];
     }
     if (category === 'purchases') {
       return [
-        { label: 'جمع کل خرید', value: formatMoney(purchaseTotals.total, currency), tone: 'text-sky-700' },
-        { label: 'پرداخت‌شده', value: formatMoney(purchaseTotals.paid, currency), tone: 'text-emerald-700' },
-        { label: 'مانده بدهی', value: formatMoney(purchaseTotals.remaining, currency), tone: 'text-rose-700' },
+        { label: 'جمع کل خرید', value: formatMoney(purchaseTotals.total, currency, exchangeRates), tone: 'text-sky-700' },
+        { label: 'پرداخت‌شده', value: formatMoney(purchaseTotals.paid, currency, exchangeRates), tone: 'text-emerald-700' },
+        { label: 'مانده بدهی', value: formatMoney(purchaseTotals.remaining, currency, exchangeRates), tone: 'text-rose-700' },
       ];
     }
     if (category === 'debts') {
       return [
         { label: 'تعداد حساب‌ها', value: `${formatNumber(state.debts.length)} حساب`, tone: 'text-[var(--text-primary)]' },
-        { label: 'جمع کل بدهی‌ها', value: formatMoney(debtsTotal, currency), tone: 'text-rose-700' },
+        { label: 'جمع کل بدهی‌ها', value: formatMoney(debtsTotal, currency, exchangeRates), tone: 'text-rose-700' },
       ];
     }
     if (category === 'receivables') {
       return [
         { label: 'تعداد حساب‌ها', value: `${formatNumber(state.receivables.length)} حساب`, tone: 'text-[var(--text-primary)]' },
-        { label: 'جمع کل طلب‌ها', value: formatMoney(receivablesTotal, currency), tone: 'text-emerald-700' },
+        { label: 'جمع کل طلب‌ها', value: formatMoney(receivablesTotal, currency, exchangeRates), tone: 'text-emerald-700' },
       ];
     }
     if (category === 'inventory') {
       return [
         { label: 'تعداد کل جفت', value: `${formatNumber(inventoryTotals.pairs)} جفت`, tone: 'text-sky-700' },
-        { label: 'ارزش کل خرید', value: formatMoney(inventoryTotals.value, currency), tone: 'text-[var(--text-primary)]' },
-        { label: 'ارزش کل فروش', value: formatMoney(inventoryTotals.saleValue, currency), tone: 'text-emerald-700' },
+        { label: 'ارزش کل خرید', value: formatMoney(inventoryTotals.value, currency, exchangeRates), tone: 'text-[var(--text-primary)]' },
+        { label: 'ارزش کل فروش', value: formatMoney(inventoryTotals.saleValue, currency, exchangeRates), tone: 'text-emerald-700' },
       ];
     }
     return [
-      { label: 'کل دریافتی / رسید', value: formatMoney(summary.income, currency), tone: 'text-emerald-700' },
-      { label: 'کل پرداختی', value: formatMoney(summary.expense, currency), tone: 'text-rose-700' },
+      { label: 'سود ناخالص فروش', value: formatMoney(summary.grossSalesProfit, currency, exchangeRates), tone: 'text-sky-700' },
+      { label: 'هزینه‌های دکان', value: formatMoney(summary.shopExpenses, currency, exchangeRates), tone: 'text-amber-700' },
       {
-        label: 'سود تخمینی دوره',
-        value: `${summary.profit < 0 ? '-' : ''}${formatMoney(Math.abs(summary.profit), currency)}`,
-        tone: summary.profit >= 0 ? 'text-indigo-700' : 'text-rose-700',
+        label: 'سود خالص واقعی',
+        value: `${summary.netProfit < 0 ? '-' : ''}${formatMoney(Math.abs(summary.netProfit), currency, exchangeRates)}`,
+        tone: summary.netProfit >= 0 ? 'text-emerald-700' : 'text-rose-700',
       },
+      { label: 'کل دریافتی / رسید', value: formatMoney(summary.income, currency, exchangeRates), tone: 'text-indigo-700' },
     ];
   })();
 
@@ -235,10 +280,48 @@ export function ReportsPage({ state, onNotify }: ReportsPageProps) {
             { id: 'all' as ReportPeriod, label: 'کل دوره' },
           ]}
           activeId={period}
-          onSelect={setPeriod}
+          onSelect={(p) => {
+            setPeriod(p);
+            setFromDate('');
+            setToDate('');
+          }}
           styleVariant={state.settings.menuStyle}
           className="w-full sm:w-80 shrink-0"
         />
+      </div>
+
+      {/* Custom Shamsi Date Range Filter */}
+      <div className="glass-dark rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-end gap-3 no-print">
+        <div className="flex-1 min-w-0">
+          <p className="text-[11px] font-bold text-[var(--text-on-dark-muted)] mb-1">از تاریخ</p>
+          <ShamsiDateInput
+            value={fromDate || ''}
+            onChange={setFromDate}
+            dateSystem={dateSystem}
+            label="از تاریخ"
+          />
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-[11px] font-bold text-[var(--text-on-dark-muted)] mb-1">تا تاریخ</p>
+          <ShamsiDateInput
+            value={toDate || ''}
+            onChange={setToDate}
+            dateSystem={dateSystem}
+            label="تا تاریخ"
+          />
+        </div>
+        {hasCustomRange && (
+          <button
+            type="button"
+            onClick={() => {
+              setFromDate('');
+              setToDate('');
+            }}
+            className="h-11 px-4 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold whitespace-nowrap cursor-pointer"
+          >
+            پاک کردن بازه
+          </button>
+        )}
       </div>
 
       {/* 6 Report Selector Tiles */}
@@ -295,7 +378,7 @@ export function ReportsPage({ state, onNotify }: ReportsPageProps) {
               {appName} — {REPORT_TILES.find((t) => t.id === category)?.label}
             </h3>
             <p className="text-xs text-[var(--text-muted)] mt-0.5">
-              بازه زمانی: {PERIOD_LABELS[period]}
+              بازه زمانی: {rangeLabel}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 no-print">
@@ -383,40 +466,47 @@ export function ReportsPage({ state, onNotify }: ReportsPageProps) {
                   </tr>
                 ) : (
                   periodSales.map((s) => (
-                    <tr key={s.id}>
+                    <tr key={s.id} className={s.returned ? 'opacity-55 line-through' : ''}>
                       <td className="px-3 py-2.5 tabular-nums whitespace-nowrap">
                         {formatDate(s.date, dateSystem)}
                       </td>
-                      <td className="px-3 py-2.5 font-semibold">{s.customerName}</td>
+                      <td className="px-3 py-2.5 font-semibold">
+                        {s.customerName}
+                        {s.returned && (
+                          <span className="mr-1.5 inline-block no-underline px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                            مرجوع شده
+                          </span>
+                        )}
+                      </td>
                       <td className="px-3 py-2.5 whitespace-nowrap">
                         {s.brand} <span dir="ltr">{s.size}</span>
                       </td>
                       <td className="px-3 py-2.5 tabular-nums">{formatNumber(s.pairs)}</td>
                       <td className="px-3 py-2.5 font-bold tabular-nums whitespace-nowrap">
-                        {formatMoney(s.total, currency)}
+                        {formatMoney(s.total, currency, exchangeRates)}
                       </td>
                       <td className="px-3 py-2.5 font-bold text-emerald-700 tabular-nums whitespace-nowrap">
-                        {formatMoney(s.paid, currency)}
+                        {formatMoney(s.paid, currency, exchangeRates)}
                       </td>
                       <td
                         className={`px-3 py-2.5 font-bold tabular-nums whitespace-nowrap ${
                           s.remaining > 0 ? 'text-rose-700' : 'text-emerald-700'
                         }`}
                       >
-                        {formatMoney(s.remaining, currency)}
+                        {formatMoney(s.remaining, currency, exchangeRates)}
                       </td>
                       <td className="px-3 py-2.5 font-bold text-indigo-700 tabular-nums whitespace-nowrap">
-                        {formatMoney(s.profit, currency)}
+                        {formatMoney(s.profit, currency, exchangeRates)}
                       </td>
                     </tr>
                   ))
                 )}
               </tbody>
-              {periodSales.length > 0 && (
+              {activeSales.length > 0 && (
                 <tfoot className="bg-sky-50 font-extrabold text-[var(--text-primary)] border-t border-black/15">
                   <tr>
                     <td colSpan={3} className="px-3 py-2.5">
-                      جمع کل ({formatNumber(periodSales.length)} فاکتور)
+                      جمع کل ({formatNumber(activeSales.length)} فاکتور فعال)
                     </td>
                     <td className="px-3 py-2.5 tabular-nums">{formatNumber(salesTotals.pairs)}</td>
                     <td className="px-3 py-2.5 tabular-nums whitespace-nowrap">
@@ -459,37 +549,44 @@ export function ReportsPage({ state, onNotify }: ReportsPageProps) {
                   </tr>
                 ) : (
                   periodPurchases.map((p) => (
-                    <tr key={p.id}>
+                    <tr key={p.id} className={p.returned ? 'opacity-55 line-through' : ''}>
                       <td className="px-3 py-2.5 tabular-nums whitespace-nowrap">
                         {formatDate(p.date, dateSystem)}
                       </td>
-                      <td className="px-3 py-2.5 font-semibold">{p.supplierName}</td>
+                      <td className="px-3 py-2.5 font-semibold">
+                        {p.supplierName}
+                        {p.returned && (
+                          <span className="mr-1.5 inline-block no-underline px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                            مرجوع شده
+                          </span>
+                        )}
+                      </td>
                       <td className="px-3 py-2.5 whitespace-nowrap">
                         {p.brand} <span dir="ltr">{p.size}</span>
                       </td>
                       <td className="px-3 py-2.5 tabular-nums">{formatNumber(p.pairs)}</td>
                       <td className="px-3 py-2.5 font-bold tabular-nums whitespace-nowrap">
-                        {formatMoney(p.total, currency)}
+                        {formatMoney(p.total, currency, exchangeRates)}
                       </td>
                       <td className="px-3 py-2.5 font-bold text-emerald-700 tabular-nums whitespace-nowrap">
-                        {formatMoney(p.paid, currency)}
+                        {formatMoney(p.paid, currency, exchangeRates)}
                       </td>
                       <td
                         className={`px-3 py-2.5 font-bold tabular-nums whitespace-nowrap ${
                           p.remaining > 0 ? 'text-rose-700' : 'text-emerald-700'
                         }`}
                       >
-                        {formatMoney(p.remaining, currency)}
+                        {formatMoney(p.remaining, currency, exchangeRates)}
                       </td>
                     </tr>
                   ))
                 )}
               </tbody>
-              {periodPurchases.length > 0 && (
+              {activePurchases.length > 0 && (
                 <tfoot className="bg-sky-50 font-extrabold text-[var(--text-primary)] border-t border-black/15">
                   <tr>
                     <td colSpan={3} className="px-3 py-2.5">
-                      جمع کل ({formatNumber(periodPurchases.length)} فاکتور)
+                      جمع کل ({formatNumber(activePurchases.length)} فاکتور فعال)
                     </td>
                     <td className="px-3 py-2.5 tabular-nums">{formatNumber(purchaseTotals.pairs)}</td>
                     <td className="px-3 py-2.5 tabular-nums whitespace-nowrap">

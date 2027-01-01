@@ -1,4 +1,9 @@
-import { AppState, CurrencyId, DateSystem } from '../types';
+import { AppState, CurrencyId, DateSystem, ExchangeRates } from '../types';
+import {
+  isCapacitorNative,
+  saveAndShareNativeFile,
+  shareNativeText,
+} from './nativeBridge';
 
 export const CURRENCY_LABELS: Record<CurrencyId, string> = {
   AFN: 'افغانی',
@@ -15,8 +20,71 @@ export function formatNumber(value: number): string {
   return Math.round(value).toLocaleString('en-US');
 }
 
-export function formatMoney(value: number, currency: CurrencyId): string {
+export function convertFromAFN(
+  amountAFN: number,
+  currency: CurrencyId,
+  rates?: ExchangeRates
+): number {
+  if (!Number.isFinite(amountAFN)) return 0;
+  if (currency === 'USD') {
+    const afnPerUsd = rates?.afnPerUsd && rates.afnPerUsd > 0 ? rates.afnPerUsd : 70;
+    return amountAFN / afnPerUsd;
+  }
+  if (currency === 'IRT') {
+    const irtPerAfn = rates?.irtPerAfn && rates.irtPerAfn > 0 ? rates.irtPerAfn : 1000;
+    return amountAFN * irtPerAfn;
+  }
+  return amountAFN;
+}
+
+export function formatMoney(
+  value: number,
+  currency: CurrencyId,
+  rates?: ExchangeRates
+): string {
+  if (rates && currency !== 'AFN') {
+    const converted = convertFromAFN(value, currency, rates);
+    const formatted =
+      currency === 'USD'
+        ? converted.toLocaleString('en-US', { maximumFractionDigits: 2 })
+        : formatNumber(converted);
+    return `${formatted} ${getCurrencyLabel(currency)}`;
+  }
   return `${formatNumber(value)} ${getCurrencyLabel(currency)}`;
+}
+
+export function getDueStatus(
+  dueDate?: string
+): { state: 'none' | 'overdue' | 'soon' | 'ok'; daysDiff: number } {
+  if (!dueDate) return { state: 'none', daysDiff: 0 };
+  const today = getTodayISO();
+  const [ty, tm, td] = today.split('-').map(Number);
+  const [dy, dm, dd] = dueDate.split('-').map(Number);
+  if ([ty, tm, td, dy, dm, dd].some(Number.isNaN)) return { state: 'none', daysDiff: 0 };
+  const tMs = new Date(ty, tm - 1, td, 12, 0, 0).getTime();
+  const dMs = new Date(dy, dm - 1, dd, 12, 0, 0).getTime();
+  const diff = Math.round((dMs - tMs) / 86400000);
+  if (diff < 0) return { state: 'overdue', daysDiff: diff };
+  if (diff <= 3) return { state: 'soon', daysDiff: diff };
+  return { state: 'ok', daysDiff: diff };
+}
+
+export function normalizeWhatsappPhone(phone?: string): string {
+  const digits = (phone || '').replace(/[^\d]/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('00')) return digits.slice(2);
+  if (digits.startsWith('93') && digits.length >= 11) return digits;
+  if (digits.startsWith('98') && digits.length >= 12) return digits;
+  if (digits.startsWith('09') && digits.length === 11) return `98${digits.slice(1)}`;
+  if (digits.startsWith('07') && digits.length === 10) return `93${digits.slice(1)}`;
+  if (digits.startsWith('0')) return `93${digits.slice(1)}`;
+  return digits;
+}
+
+export function toWhatsappReminderUrl(phone: string | undefined, message: string): string {
+  const clean = normalizeWhatsappPhone(phone);
+  const encoded = encodeURIComponent(message);
+  return clean ? `https://wa.me/${clean}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
 }
 
 export function parseNumericInput(raw: string): number {
@@ -270,29 +338,156 @@ export function makeId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function downloadBlob(content: BlobPart, filename: string, mime: string): void {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+export interface ExportResult {
+  ok: boolean;
+  content: string;
+  filename: string;
+  mime: string;
 }
 
-export function exportJSONBackup(state: AppState): void {
-  const payload = JSON.stringify(
+export function downloadBlob(content: BlobPart, filename: string, mime: string): boolean {
+  if (isCapacitorNative() && typeof content === 'string') {
+    void saveAndShareNativeFile({
+      title: filename,
+      text: filename,
+      content,
+      filename,
+      mime,
+      openShare: true,
+    });
+    return true;
+  }
+
+  try {
+    const blob = new Blob([content], { type: mime });
+    const nav = navigator as Navigator & {
+      msSaveOrOpenBlob?: (b: Blob, name: string) => boolean;
+    };
+    if (nav.msSaveOrOpenBlob) {
+      return nav.msSaveOrOpenBlob(blob, filename);
+    }
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.rel = 'noopener';
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    window.setTimeout(() => {
+      if (link.parentNode) {
+        link.parentNode.removeChild(link);
+      }
+      URL.revokeObjectURL(url);
+    }, 60000);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function shareTextOrFile(opts: {
+  title: string;
+  text: string;
+  content: string;
+  filename: string;
+  mime: string;
+}): Promise<'shared' | 'downloaded' | 'cancelled'> {
+  if (isCapacitorNative()) {
+    const res = await saveAndShareNativeFile({
+      title: opts.title,
+      text: opts.text,
+      content: opts.content,
+      filename: opts.filename,
+      mime: opts.mime,
+      openShare: true,
+    });
+    if (res.ok) return res.shared ? 'shared' : 'downloaded';
+    const textShared = await shareNativeText(opts.title, opts.text);
+    if (textShared) return 'shared';
+  }
+
+  try {
+    const file = new File([opts.content], opts.filename, { type: opts.mime });
+    if (
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function' &&
+      typeof navigator.canShare === 'function' &&
+      navigator.canShare({ files: [file] })
+    ) {
+      await navigator.share({
+        title: opts.title,
+        text: opts.text,
+        files: [file],
+      });
+      return 'shared';
+    }
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return 'cancelled';
+    }
+    // Fall through to text share or download
+  }
+
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      await navigator.share({ title: opts.title, text: opts.text });
+      return 'shared';
+    }
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return 'cancelled';
+    }
+  }
+
+  const ok = downloadBlob(opts.content, opts.filename, opts.mime);
+  return ok ? 'downloaded' : 'cancelled';
+}
+
+export async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fallback below
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+export function buildJSONBackup(state: AppState): string {
+  return JSON.stringify(
     {
       exportedAt: new Date().toISOString(),
-      version: '2.0',
+      version: '2.1',
       data: state,
     },
     null,
     2
   );
-  downloadBlob(payload, `mr-financial-backup-${getTodayISO()}.json`, 'application/json;charset=utf-8');
+}
+
+export function exportJSONBackup(state: AppState): ExportResult {
+  const content = buildJSONBackup(state);
+  const filename = `mr-financial-backup-${getTodayISO()}.json`;
+  const mime = 'application/json;charset=utf-8';
+  const ok = downloadBlob(content, filename, mime);
+  return { ok, content, filename, mime };
 }
 
 function escapeCSV(val: string | number | undefined): string {
@@ -303,7 +498,7 @@ function escapeCSV(val: string | number | undefined): string {
   return s;
 }
 
-export function exportCSV(state: AppState): void {
+export function exportCSV(state: AppState): ExportResult {
   const header = ['تاریخ', 'نوع', 'دسته‌بندی', 'شرح', 'طرف حساب', `مبلغ (${state.settings.currency})`];
   const rows = state.transactions.map((t) => [
     formatDate(t.date, state.settings.dateSystem),
@@ -313,8 +508,11 @@ export function exportCSV(state: AppState): void {
     t.partyName || '-',
     t.type === 'income' ? t.amount : -t.amount,
   ]);
-  const csv = '\uFEFF' + [header, ...rows].map((r) => r.map(escapeCSV).join(',')).join('\r\n');
-  downloadBlob(csv, `mr-transactions-${getTodayISO()}.csv`, 'text/csv;charset=utf-8');
+  const content = '\uFEFF' + [header, ...rows].map((r) => r.map(escapeCSV).join(',')).join('\r\n');
+  const filename = `mr-transactions-${getTodayISO()}.csv`;
+  const mime = 'text/csv;charset=utf-8';
+  const ok = downloadBlob(content, filename, mime);
+  return { ok, content, filename, mime };
 }
 
 function escapeHtml(val: string | number | undefined): string {
@@ -326,7 +524,7 @@ function escapeHtml(val: string | number | undefined): string {
     .replace(/'/g, '&#39;');
 }
 
-export function exportExcel(state: AppState): void {
+export function exportExcel(state: AppState): ExportResult {
   const currency = getCurrencyLabel(state.settings.currency);
   const totalIn = state.transactions.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
   const totalOut = state.transactions.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
@@ -393,8 +591,7 @@ export function exportExcel(state: AppState): void {
     )
     .join('');
 
-  const html = `
-    <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">
+  const content = `\uFEFF<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">
     <head>
       <meta charset="utf-8" />
       <style>
@@ -428,7 +625,9 @@ export function exportExcel(state: AppState): void {
         <tbody>${invRows}</tbody>
       </table>
     </body>
-    </html>
-  `;
-  downloadBlob(html, `mr-financial-report-${getTodayISO()}.xls`, 'application/vnd.ms-excel;charset=utf-8');
+    </html>`;
+  const filename = `mr-financial-report-${getTodayISO()}.xls`;
+  const mime = 'application/vnd.ms-excel;charset=utf-8';
+  const ok = downloadBlob(content, filename, mime);
+  return { ok, content, filename, mime };
 }
