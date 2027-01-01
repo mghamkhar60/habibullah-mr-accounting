@@ -86,6 +86,14 @@ export function LoginScreen({ appName, subtitle, onAuthenticated }: LoginScreenP
         await supabase.auth.signOut();
         setMessage(profile.approval_status === 'rejected' ? 'درخواست عضویت شما رد شده است.' : 'حساب شما هنوز توسط مدیر تأیید نشده است.'); return;
       }
+      if (cleanEmail !== 'mghamkhar60@gmail.com') {
+        const { data: subscription, error: subscriptionError } = await supabase.from('subscriptions').select('status,expires_at,trial_ends_at,disabled').eq('user_id', data.user.id).maybeSingle();
+        if (subscriptionError) throw subscriptionError;
+        if (!subscription || subscription.disabled || (subscription.expires_at && new Date(subscription.expires_at).getTime() < Date.now()) || (!subscription.expires_at && subscription.trial_ends_at && new Date(subscription.trial_ends_at).getTime() < Date.now())) {
+          await supabase.auth.signOut();
+          setMessage('دسترسی فروش حساب شما پایان یافته یا غیرفعال است. برای تمدید، کد فعال‌سازی را از مدیر دریافت کنید.'); return;
+        }
+      }
       onAuthenticated({ id: data.user.id, email: cleanEmail });
     } catch (e) { setError(e instanceof Error ? e.message : 'خطا در ارتباط با سرور.'); }
     finally { setBusy(false); }
