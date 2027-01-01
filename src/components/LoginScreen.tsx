@@ -37,7 +37,7 @@ export function LoginScreen({ appName, subtitle, onAuthenticated }: LoginScreenP
     if (mode === 'forgot') {
       setBusy(true);
       try {
-        const { error: resetError } = await supabase.auth.resetPasswordForEmail(cleanEmail, { redirectTo: window.location.origin });
+        const { error: resetError } = await supabase.auth.resetPasswordForEmail(cleanEmail, { redirectTo: 'https://mghamkhar60.github.io/habibullah-mr-accounting/' });
         if (resetError) throw resetError;
         setMessage('لینک بازنشانی به ایمیل شما ارسال شد. صندوق ورودی و پوشه Spam را بررسی کنید.');
       } catch (e) { setError(e instanceof Error ? e.message : 'ارسال لینک بازنشانی ناموفق بود.'); }
