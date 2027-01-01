@@ -1210,7 +1210,7 @@ export default function App() {
         subtitle={state.settings.subtitle}
         onAuthenticated={(user) => {
           setAuthUserId(user.id);
-          setState(loadState(user.id));
+          setState({ ...loadState(user.id), profile: { ...loadState(user.id).profile, email: user.email } });
           setAuthenticated(true);
         }}
       />
