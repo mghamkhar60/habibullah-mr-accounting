@@ -180,6 +180,7 @@ export function SettingsPage({
 }: SettingsPageProps) {
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [pinError, setPinError] = useState('');
+  const [openPanel, setOpenPanel] = useState<string | null>(null);
   const [btStatus, setBtStatus] = useState<string>('');
   const [btBusy, setBtBusy] = useState(false);
   const [btConnectedName, setBtConnectedName] = useState<string>(() => getConnectedPrinterName());
@@ -368,7 +369,7 @@ export function SettingsPage({
         <p className="text-xs text-[var(--text-on-dark-muted)]">{tr.settingsSubtitle}</p>
       </div>
 
-      <section className="glass-panel rounded-2xl p-5 space-y-4">
+      {openPanel === 'security' && <div id="settings-security">      <section className="glass-panel rounded-2xl p-5 space-y-4">
         <div>
           <h3 className="font-extrabold text-[var(--text-primary)]">قفل امنیتی برنامه</h3>
           <p className="text-xs text-[var(--text-muted)] mt-1">پس از خروج از برنامه یا برگشت از پس‌زمینه، رمز چهاررقمی درخواست می‌شود.</p>
@@ -392,7 +393,24 @@ export function SettingsPage({
         </label>
       </section>
 
-      {/* Language Selector (15 common languages with live RTL/LTR switch) */}
+      <section className="glass-panel rounded-2xl p-4 space-y-3">
+        <h3 className="font-extrabold text-[var(--text-primary)]">تنظیمات بخش‌ها</h3>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          {[
+            ['security','قفل و پشتیبان','🔐'],
+            ['language','زبان‌ها','🌐'],
+            ['font','فونت و اندازه','🔤'],
+            ['menu','سبک منو','🧭'],
+            ['theme','پوسته‌ها و رنگ‌ها','🎨'],
+            ['general','واحد پول و تاریخ','⚙️'],
+            ['printer','تنظیمات چاپگر','🖨️'],
+          ].map(([id,label,emoji])=><button type="button" key={id} onClick={()=>setOpenPanel(openPanel===id?null:id)} className={`rounded-xl border px-3 py-3 text-sm font-bold text-right transition ${openPanel===id?'bg-[var(--accent)] text-white border-transparent':'bg-white/70 text-[var(--text-primary)] border-black/10'}`}>{emoji}　{label}</button>)}
+        </div>
+        <p className="text-xs text-[var(--text-muted)]">برای باز یا بسته‌کردن تنظیمات هر بخش، دکمه مربوط را انتخاب کنید.</p>
+      </section>
+
+      </div>}
+      {openPanel === 'language' && <div id="settings-language">      {/* Language Selector (15 common languages with live RTL/LTR switch) */}
       <div className="glass-panel rounded-2xl p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-extrabold text-[var(--text-primary)]">
@@ -429,7 +447,8 @@ export function SettingsPage({
         </div>
       </div>
 
-      {/* Persian & Text Font Selector (with live sample previews) */}
+      </div>}
+      {openPanel === 'font' && <div id="settings-font">      {/* Persian & Text Font Selector (with live sample previews) */}
       <div className="glass-panel rounded-2xl p-5 space-y-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-extrabold text-[var(--text-primary)]">
@@ -493,7 +512,8 @@ export function SettingsPage({
         </div>
       </div>
 
-      {/* 6 Glass Menu Styles Selector */}
+      </div>}
+      {openPanel === 'menu' && <div id="settings-menu">      {/* 6 Glass Menu Styles Selector */}
       <div className="glass-dark rounded-2xl p-5 space-y-4">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2 text-sm font-bold text-white">
@@ -569,7 +589,8 @@ export function SettingsPage({
         </div>
       </div>
 
-      {/* 4 Theme Cards */}
+      </div>}
+      {openPanel === 'theme' && <div id="settings-theme">      {/* 4 Theme Cards */}
       <div className="glass-panel rounded-2xl p-5 space-y-3">
         <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
           <Palette className="w-5 h-5 text-[var(--accent)]" />
@@ -603,7 +624,8 @@ export function SettingsPage({
         </div>
       </div>
 
-      {/* Currency & App Name */}
+      </div>}
+      {openPanel === 'general' && <div id="settings-general">      {/* Currency & App Name */}
       <div className="glass-panel rounded-2xl p-5 space-y-4">
         <div className="space-y-2">
           <div className="flex items-center gap-2 text-sm font-bold text-[var(--text-primary)]">
@@ -725,6 +747,7 @@ export function SettingsPage({
         </div>
       </div>
 
+      </div>}
       {/* Toggles: Date, Notifications, PIN */}
       <div className="glass-panel rounded-2xl p-5 space-y-3 divide-y divide-black/8">
         <div className="flex items-center justify-between gap-3 pt-1">
@@ -775,7 +798,7 @@ export function SettingsPage({
 
               </div>
 
-      {/* FULL PRINT PAGE & BLUETOOTH SETTINGS */}
+      {openPanel === 'printer' && <div id="settings-printer">      {/* FULL PRINT PAGE & BLUETOOTH SETTINGS */}
       <div className="glass-panel rounded-2xl p-5 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-extrabold text-[var(--text-primary)]">
@@ -793,7 +816,8 @@ export function SettingsPage({
           </span>
         </div>
 
-        {/* Layout controls: paper size, width, darkness, font scale, alignment, margin */}
+        </div>}
+      {/* Layout controls: paper size, width, darkness, font scale, alignment, margin */}
         <div className="space-y-3">
           <p className="text-xs font-extrabold text-[var(--accent)]">۱. نحوه چاپ و اندازه کاغذ</p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
