@@ -14,6 +14,7 @@ import {
   PlusCircle,
   Receipt,
   Settings,
+  ShieldCheck,
   ShoppingCart,
   Store,
   Trash2,
@@ -77,7 +78,7 @@ interface NavItem {
   icon: typeof Home;
 }
 
-function buildNavGroups(lang: AppSettings['language']): { title: string; items: NavItem[] }[] {
+function buildNavGroups(lang: AppSettings['language'], isAdmin = false): { title: string; items: NavItem[] }[] {
   const tr = getTranslations(lang);
   return [
     {
@@ -110,6 +111,7 @@ function buildNavGroups(lang: AppSettings['language']): { title: string; items: 
         { id: 'trash', label: tr.nav.trash, icon: Trash2 },
         { id: 'settings', label: tr.nav.settings, icon: Settings },
         { id: 'profile', label: tr.nav.profile, icon: UserRound },
+        ...(isAdmin ? [{ id: 'admin' as PageId, label: 'پنل مدیریت', icon: ShieldCheck }] : []),
       ],
     },
   ];
@@ -1265,7 +1267,7 @@ export default function App() {
 
       {/* Nav links */}
       <nav className="flex-1 overflow-y-auto p-3 space-y-5">
-        {buildNavGroups(state.settings.language || 'fa').map((group) => (
+        {buildNavGroups(state.settings.language || 'fa', authEmail === 'mghamkhar60@gmail.com').map((group) => (
           <div key={group.title}>
             <p className="px-3 mb-2 text-[11px] font-semibold text-[var(--text-on-dark-muted)]/80">
               {group.title}
