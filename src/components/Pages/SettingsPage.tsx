@@ -377,7 +377,7 @@ export function SettingsPage({
           <input type="checkbox" checked={draft.pinEnabled} onChange={e=>setDraft(d=>({...d,pinEnabled:e.target.checked}))} className="h-5 w-5 accent-teal-600"/>
         </label>
         {draft.pinEnabled && <label className="block text-xs font-bold text-[var(--text-muted)]">رمز چهاررقمی جدید
-          <input type="password" inputMode="numeric" pattern="[0-9]*" maxLength={4} value={draft.pinCode} onChange={e=>setDraft(d=>({...d,pinCode:e.target.value.replace(/\\D/g,'').slice(0,4)}))} placeholder="••••" dir="ltr" className="input-field mt-2 h-12 w-full rounded-xl px-4 text-center text-xl tracking-[.5em]"/>
+          <input type="password" inputMode="numeric" pattern="[0-9]*" maxLength={4} value={draft.pinCode} onChange={e=>setDraft(d=>({...d,pinCode:e.target.value.replace(/\D/g,'').slice(0,4)}))} placeholder="••••" dir="ltr" className="input-field mt-2 h-12 w-full rounded-xl px-4 text-center text-xl tracking-[.5em]"/>
         </label>}
       </section>
       <section className="glass-panel rounded-2xl p-5 space-y-3">
