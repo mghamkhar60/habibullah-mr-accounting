@@ -73,7 +73,8 @@ export function createInitialState(): AppState {
       fontFamily: 'vazirmatn',
       fontSize: 'md',
       pinEnabled: false,
-      pinCode: '1234',
+      pinCode: '',
+      backupIntervalHours: 6,
       notificationsEnabled: true,
       print: {
         paperSize: 'thermal58',
