@@ -16,7 +16,7 @@ export type PageId =
   | 'photos'
   | 'profile';
 
-export type ThemeId = 'teal' | 'green' | 'purple' | 'gold';
+export type ThemeId = 'teal' | 'green' | 'purple' | 'red';
 export type MenuStyleId =
   | 'liquid-glass'
   | 'neon-lens'
