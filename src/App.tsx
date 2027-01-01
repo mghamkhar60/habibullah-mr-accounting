@@ -179,10 +179,9 @@ export default function App() {
       const user = data.session.user;
       const email = (user.email || '').toLowerCase();
       if (email !== 'mghamkhar60@gmail.com') {
-        const { data: profile, error: profileError } = await supabase.from('profiles').select('approval_status').eq('id', user.id).single();
         const { data: sub, error: subError } = await supabase.from('subscriptions').select('status,expires_at,trial_ends_at,disabled').eq('user_id', user.id).maybeSingle();
         const expiry = sub?.expires_at || sub?.trial_ends_at;
-        if (profileError || profile?.approval_status !== 'approved' || subError || !sub || sub.disabled || (expiry && new Date(expiry).getTime() < Date.now())) {
+        if (subError || !sub || sub.disabled || sub.status !== 'active' || (expiry && new Date(expiry).getTime() < Date.now())) {
           await supabase.auth.signOut();
           setAuthChecking(false);
           return;
@@ -227,6 +226,7 @@ export default function App() {
     if (!authenticated || !authUserId || !cloudReady) return;
     const intervalHours = Math.min(24, Math.max(1, Number(state.settings.backupIntervalHours || 6)));
     const sync = () => { if (!navigator.onLine) return; void saveCloudState(authUserId, state).catch((error) => { console.error('MR cloud backup failed:', error); showToast('پشتیبان محلی محفوظ است؛ پشتیبان ابری ناموفق بود.', 4500); }); };
+    sync();
     const timer = window.setInterval(sync, intervalHours * 60 * 60 * 1000);
     window.addEventListener('online', sync);
     return () => { window.clearInterval(timer); window.removeEventListener('online', sync); };
