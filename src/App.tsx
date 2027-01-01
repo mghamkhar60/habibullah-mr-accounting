@@ -189,7 +189,9 @@ export default function App() {
       if (email !== 'mghamkhar60@gmail.com') {
         const { data: sub, error: subError } = await supabase.from('subscriptions').select('status,expires_at,trial_ends_at,disabled').eq('user_id', user.id).maybeSingle();
         const expiry = sub?.expires_at || sub?.trial_ends_at;
-        if (subError || !sub || sub.disabled || sub.status !== 'active' || (expiry && new Date(expiry).getTime() < Date.now())) {
+        const validTrial = sub?.status === 'trial' && !!sub.trial_ends_at && new Date(sub.trial_ends_at).getTime() >= Date.now();
+        const validActive = sub?.status === 'active' && (!sub.expires_at || new Date(sub.expires_at).getTime() >= Date.now());
+        if (subError || !sub || sub.disabled || (!validTrial && !validActive)) {
           await supabase.auth.signOut();
           setAuthChecking(false);
           return;
