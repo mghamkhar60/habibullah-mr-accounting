@@ -10,7 +10,6 @@ import {
   Heart,
   Home,
   Layers,
-  Lock,
   Palette,
   PenLine,
   PlusCircle,
@@ -180,7 +179,6 @@ export function SettingsPage({
   onNotify,
 }: SettingsPageProps) {
   const [draft, setDraft] = useState<AppSettings>(settings);
-  const [pinError, setPinError] = useState('');
   const [btStatus, setBtStatus] = useState<string>('');
   const [btBusy, setBtBusy] = useState(false);
   const [btConnectedName, setBtConnectedName] = useState<string>(() => getConnectedPrinterName());
@@ -750,48 +748,7 @@ export function SettingsPage({
           </button>
         </div>
 
-        <div className="pt-3 space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 text-sm font-bold text-[var(--text-primary)]">
-              <Lock className="w-5 h-5 text-[var(--accent)]" />
-              قفل برنامه با رمز ۴ رقمی
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={draft.pinEnabled}
-              onClick={() => setDraft((d) => ({ ...d, pinEnabled: !d.pinEnabled }))}
-              className={`w-12 h-7 rounded-full p-1 transition-colors flex items-center cursor-pointer ${
-                draft.pinEnabled ? 'bg-emerald-600 justify-start' : 'bg-slate-400 justify-end'
-              }`}
-            >
-              <span className="w-5 h-5 rounded-full bg-white shadow-sm" />
-            </button>
-          </div>
-          {draft.pinEnabled && (
-            <div className="flex items-center gap-3">
-              <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                رمز ۴ رقمی:
-              </label>
-              <input
-                type="password"
-                inputMode="numeric"
-                maxLength={4}
-                value={draft.pinCode}
-                onChange={(e) =>
-                  setDraft((d) => ({
-                    ...d,
-                    pinCode: e.target.value.replace(/\D/g, '').slice(0, 4),
-                  }))
-                }
-                className="input-field w-28 h-10 px-3 rounded-xl text-center text-sm font-bold tracking-widest tabular-nums"
-                dir="ltr"
-              />
-            </div>
-          )}
-          {pinError && <p className="text-xs font-bold text-rose-700">{pinError}</p>}
-        </div>
-      </div>
+              </div>
 
       {/* FULL PRINT PAGE & BLUETOOTH SETTINGS */}
       <div className="glass-panel rounded-2xl p-5 space-y-5">
