@@ -123,7 +123,8 @@ function buildDockItems(lang: AppSettings['language']): GlassMenuItem<PageId>[] 
 }
 
 export default function App() {
-  const [state, setState] = useState<AppState>(() => loadState());
+  const [state, setState] = useState<AppState>(() => createInitialState());
+  const [authUserId, setAuthUserId] = useState<string | null>(null);
   const [page, setPage] = useState<PageId>('dashboard');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
@@ -159,14 +160,15 @@ export default function App() {
 
   // Persist to localStorage on every state update
   useEffect(() => {
-    const ok = saveState(state);
+    if (!authenticated || !authUserId) return;
+    const ok = saveState(state, authUserId);
     if (!ok && !quotaWarnedRef.current) {
       quotaWarnedRef.current = true;
       showToast('حافظه مرورگر پر شده است — تعدادی عکس قدیمی را حذف کنید', 4500);
     } else if (ok) {
       quotaWarnedRef.current = false;
     }
-  }, [state]);
+  }, [state, authenticated, authUserId]);
 
   // Apply theme, language direction, font family, and font size to root HTML
   useEffect(() => {
@@ -1206,7 +1208,11 @@ export default function App() {
       <LoginScreen
         appName={state.settings.appName}
         subtitle={state.settings.subtitle}
-        onAuthenticated={() => setAuthenticated(true)}
+        onAuthenticated={(user) => {
+          setAuthUserId(user.id);
+          setState(loadState(user.id));
+          setAuthenticated(true);
+        }}
       />
     );
   }
