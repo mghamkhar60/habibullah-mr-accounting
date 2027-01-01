@@ -45,7 +45,7 @@ import { setReportPreviewHandler } from './utils/printReport';
 import { registerNativeBackButton } from './utils/nativeBridge';
 import { getLanguageDir, getTranslations } from './i18n/translations';
 import { ProfileAvatar } from './components/ProfileAvatar';
-import { LockScreen } from './components/LockScreen';
+import { LoginScreen } from './components/LoginScreen';
 import { GlassMenuBar, GlassMenuItem } from './components/GlassMenuBar';
 import { ReportPreviewModal, ReportPreviewPayload } from './components/ReportPreviewModal';
 import { DashboardPage } from './components/Pages/DashboardPage';
@@ -126,7 +126,7 @@ export default function App() {
   const [state, setState] = useState<AppState>(() => loadState());
   const [page, setPage] = useState<PageId>('dashboard');
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [locked, setLocked] = useState<boolean>(() => state.settings.pinEnabled);
+  const [authenticated, setAuthenticated] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [initialPhotoId, setInitialPhotoId] = useState<string | null>(null);
   const [reportPreview, setReportPreview] = useState<ReportPreviewPayload | null>(null);
@@ -1200,13 +1200,13 @@ export default function App() {
     notify('عکس به سطل زباله منتقل شد');
   };
 
-  // Optional 4-digit PIN lock screen
-  if (locked && state.settings.pinEnabled) {
+  // Real offline local-account login. No biometric or PIN fallback.
+  if (!authenticated) {
     return (
-      <LockScreen
+      <LoginScreen
         appName={state.settings.appName}
-        expectedPin={state.settings.pinCode}
-        onUnlock={() => setLocked(false)}
+        subtitle={state.settings.subtitle}
+        onAuthenticated={() => setAuthenticated(true)}
       />
     );
   }
