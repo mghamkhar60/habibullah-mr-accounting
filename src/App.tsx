@@ -67,6 +67,8 @@ import { BackupPage } from './components/Pages/BackupPage';
 import { TrashPage } from './components/Pages/TrashPage';
 import { PhotosPage } from './components/Pages/PhotosPage';
 import { ProfilePage } from './components/Pages/ProfilePage';
+import { AdminPage } from './components/Pages/AdminPage';
+import { supabase } from './lib/supabase';
 import { CustomersPage } from './components/Pages/CustomersPage';
 
 interface NavItem {
@@ -102,6 +104,7 @@ function buildNavGroups(lang: AppSettings['language']): { title: string; items: 
     {
       title: tr.groupManage,
       items: [
+        ...(lang === 'fa' ? [] : []),
         { id: 'reports', label: tr.nav.reports, icon: FileBarChart2 },
         { id: 'backup', label: tr.nav.backup, icon: CloudUpload },
         { id: 'trash', label: tr.nav.trash, icon: Trash2 },
@@ -126,6 +129,7 @@ function buildDockItems(lang: AppSettings['language']): GlassMenuItem<PageId>[] 
 export default function App() {
   const [state, setState] = useState<AppState>(() => createInitialState());
   const [authUserId, setAuthUserId] = useState<string | null>(null);
+  const [authEmail, setAuthEmail] = useState('');
   const [page, setPage] = useState<PageId>('dashboard');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
@@ -1220,6 +1224,7 @@ export default function App() {
         subtitle={state.settings.subtitle}
         onAuthenticated={(user) => {
           setAuthUserId(user.id);
+          setAuthEmail(user.email.toLowerCase());
           setCloudReady(false);
           const localState = loadState(user.id);
           setState({ ...localState, profile: { ...localState.profile, email: user.email } });
@@ -1685,8 +1690,19 @@ export default function App() {
               onUpdateProfile={handleUpdateProfile}
               onNavigate={navigate}
               onLockNow={() => setLocked(true)}
+              onSignOut={async () => {
+                await supabase.auth.signOut();
+                setAuthenticated(false);
+                setCloudReady(false);
+                setAuthUserId(null);
+                setAuthEmail('');
+                setPage('dashboard');
+                setState(createInitialState());
+                navStackRef.current = [];
+              }}
             />
           )}
+          {page === 'admin' && authEmail === 'mghamkhar60@gmail.com' && <AdminPage onNotify={notify} />}
         </main>
 
         {/* Floating 6-Style Glass Navigation Dock (Mobile + Desktop) */}
