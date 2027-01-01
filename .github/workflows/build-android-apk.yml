@@ -331,7 +331,7 @@ jobs:
             const p = "android/app/src/main/AndroidManifest.xml";
             let x = fs.readFileSync(p, "utf8");
             x = x.replace(/<application([^>]*)>/, (m, attrs) => {
-              let a = attrs.replace(/\\s+android:icon="[^"]*"/, "").replace(/\\s+android:roundIcon="[^"]*"/, "");
+              let a = attrs.replace(/\s+android:icon="[^"]*"/, "").replace(/\s+android:roundIcon="[^"]*"/, "");
               return "<application" + a + " android:icon=\"@mipmap/ic_launcher\" android:roundIcon=\"@mipmap/ic_launcher_round\">";
             });
             fs.writeFileSync(p, x, "utf8");
