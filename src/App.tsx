@@ -172,7 +172,13 @@ export default function App() {
     }
   }, [state, authenticated, authUserId]);
 
-  useEffect(() => { if (!authenticated || !authUserId || !cloudReady) return; const timer = window.setTimeout(() => { void saveCloudState(authUserId, state).catch((error) => { console.error('MR cloud sync failed:', error); showToast('اطلاعات در دستگاه ذخیره شد؛ همگام‌سازی ابری انجام نشد.', 4500); }); }, 1200); return () => window.clearTimeout(timer); }, [state, authenticated, authUserId, cloudReady]);
+  useEffect(() => {
+    if (!authenticated || !authUserId || !cloudReady) return;
+    const sync = () => { void saveCloudState(authUserId, state).catch((error) => { console.error('MR cloud sync failed:', error); showToast('اطلاعات در دستگاه ذخیره شد؛ همگام‌سازی ابری انجام نشد.', 4500); }); };
+    const timer = window.setTimeout(sync, 1200);
+    window.addEventListener('online', sync);
+    return () => { window.clearTimeout(timer); window.removeEventListener('online', sync); };
+  }, [state, authenticated, authUserId, cloudReady]);
 
   // Apply theme, language direction, font family, and font size to root HTML
   useEffect(() => {
