@@ -1,3 +1,8 @@
+import { Capacitor } from '@capacitor/core';
+import { App } from '@capacitor/app';
+import { Directory, Filesystem } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
+
 // Zero-dependency runtime bridge for Capacitor 7 Android APK.
 // Plugins (@capacitor/app, @capacitor/filesystem, @capacitor/share) are installed in CI
 // and exposed globally on window.Capacitor.Plugins without breaking local web builds.
@@ -50,13 +55,7 @@ function getCapacitor(): CapacitorGlobal | null {
 }
 
 export function isCapacitorNative(): boolean {
-  const cap = getCapacitor();
-  if (!cap) return false;
-  if (typeof cap.isNativePlatform === 'function') {
-    return cap.isNativePlatform();
-  }
-  const platform = typeof cap.getPlatform === 'function' ? cap.getPlatform() : 'web';
-  return platform === 'android' || platform === 'ios';
+  return Capacitor.isNativePlatform();
 }
 
 export function getNativePlatform(): 'android' | 'ios' | 'web' {
@@ -67,30 +66,17 @@ export function getNativePlatform(): 'android' | 'ios' | 'web' {
 }
 
 export function registerNativeBackButton(handler: () => void): () => void {
-  const cap = getCapacitor();
-  const appPlugin = cap?.Plugins?.App;
-  if (!isCapacitorNative() || !appPlugin?.addListener) {
-    return () => {};
-  }
-
+  if (!Capacitor.isNativePlatform()) return () => {};
   let removed = false;
   let removeFn: (() => void) | null = null;
-
-  appPlugin
-    .addListener('backButton', () => {
-      handler();
-    })
+  App.addListener('backButton', () => handler())
     .then((handle) => {
-      if (removed) {
-        handle?.remove?.();
-      } else {
-        removeFn = () => handle?.remove?.();
-      }
+      if (removed) handle.remove();
+      else removeFn = () => { void handle.remove(); };
     })
     .catch(() => {
-      // Ignore listener errors in restricted environments
+      // The browser history guard remains available if native listener registration fails.
     });
-
   return () => {
     removed = true;
     removeFn?.();
@@ -304,65 +290,34 @@ export async function saveNativeBinaryPdfAndShare(opts: {
   filename: string;
   openShare?: boolean;
 }): Promise<{ ok: boolean; uri?: string; shared?: boolean }> {
-  const cap = getCapacitor();
-  const fs = cap?.Plugins?.Filesystem;
-  const share = cap?.Plugins?.Share;
-
-  if (!isCapacitorNative() || !fs?.writeFile) {
-    return { ok: false };
-  }
-
+  if (!Capacitor.isNativePlatform()) return { ok: false };
   const safeName = opts.filename.replace(/[^a-zA-Z0-9._-]/g, '_');
   const cleanBase64 = opts.base64.includes(',') ? opts.base64.split(',')[1] : opts.base64;
+  if (!cleanBase64) return { ok: false };
 
   try {
-    const cacheRes = await fs.writeFile({
-      path: safeName,
+    // Save a persistent app-accessible copy first, rather than reporting a browser download
+    // that Android WebView may silently ignore.
+    const saved = await Filesystem.writeFile({
+      path: `MR-Accounting/${safeName}`,
       data: cleanBase64,
-      directory: 'CACHE',
+      directory: Directory.Documents,
       recursive: true,
     });
+    if (!saved?.uri) return { ok: false };
 
-    try {
-      await fs.writeFile({
-        path: `MR-Accounting/${safeName}`,
-        data: cleanBase64,
-        directory: 'DOCUMENTS',
-        recursive: true,
+    if (opts.openShare !== false) {
+      await Share.share({
+        title: opts.title,
+        text: opts.text,
+        url: saved.uri,
+        files: [saved.uri],
+        dialogTitle: opts.title,
       });
-    } catch {
-      // Optional copy to Documents
+      return { ok: true, uri: saved.uri, shared: true };
     }
-
-    if (opts.openShare !== false && share?.share && cacheRes?.uri) {
-      try {
-        await share.share({
-          title: opts.title,
-          text: opts.text,
-          url: cacheRes.uri,
-          files: [cacheRes.uri],
-          dialogTitle: opts.title,
-        });
-        return { ok: true, uri: cacheRes.uri, shared: true };
-      } catch {
-        return { ok: true, uri: cacheRes.uri, shared: false };
-      }
-    }
-    return { ok: true, uri: cacheRes?.uri, shared: false };
+    return { ok: true, uri: saved.uri, shared: false };
   } catch {
     return { ok: false };
   }
-}
-
-// Open external link safely without window.open
-export function openExternalLink(url: string): void {
-  const a = document.createElement('a');
-  a.href = url;
-  a.rel = 'noopener noreferrer';
-  a.style.display = 'none';
-  document.body.appendChild(a);
-  a.click();
-  window.setTimeout(() => {
-    if (a.parentNode) a.parentNode.removeChild(a);
-  }, 500);
 }
