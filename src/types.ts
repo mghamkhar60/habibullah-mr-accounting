@@ -240,6 +240,7 @@ export interface AppSettings {
   fontSize: FontSizeId;
   pinEnabled: boolean;
   pinCode: string;
+  backupIntervalHours?: number;
   notificationsEnabled: boolean;
   print: PrintSettings;
 }
