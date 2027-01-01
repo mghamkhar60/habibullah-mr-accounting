@@ -175,6 +175,12 @@ export default function App() {
   useEffect(() => {
     let active = true;
     const restore = async () => {
+      const recoveryHash = window.location.hash.includes('type=recovery');
+      const recoveryQuery = new URLSearchParams(window.location.search);
+      if (recoveryHash || recoveryQuery.get('type') === 'recovery' || recoveryQuery.has('token_hash')) {
+        setAuthChecking(false);
+        return;
+      }
       const { data, error } = await supabase.auth.getSession();
       if (!active) return;
       if (error || !data.session?.user) { setAuthChecking(false); return; }
