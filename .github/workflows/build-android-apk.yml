@@ -352,7 +352,7 @@ jobs:
             let g = fs.readFileSync(p, "utf8");
             const code = Number(process.env.GITHUB_RUN_NUMBER || 1);
             g = g.replace(/versionCode\\s+\\d+/, "versionCode " + code);
-            g = g.replace(/versionName\\s+["\\'][^"\\']*["\\']/, "versionName \\"1." + code + "\\"");
+            g = g.replace(/versionName\\s+"[^"]*"/, "versionName \\"1." + code + "\\"");
             fs.writeFileSync(p, g);
             console.log("Android versionCode set to " + code);
           '
