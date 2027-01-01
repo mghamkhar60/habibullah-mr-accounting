@@ -6,7 +6,7 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
-    base: '/habibullah-mr-accounting/',
+    base: process.env.VITE_BASE_PATH || '/habibullah-mr-accounting/',
     plugins: [
       react(),
       tailwindcss(),
