@@ -92,25 +92,82 @@ export function LoginScreen({ appName, subtitle, onAuthenticated }: LoginScreenP
   };
 
   return (
-    <main dir="rtl" className="min-h-screen w-full flex items-center justify-center px-5 py-8 text-white overflow-hidden" style={{background:'radial-gradient(ellipse at 15% 50%, rgba(0,207,211,.42), transparent 38%), radial-gradient(ellipse at 85% 15%, rgba(0,150,156,.35), transparent 34%), linear-gradient(145deg,#031719 0%,#062f33 52%,#001416 100%)'}}>
-      <div className="w-full max-w-md relative"><div className="absolute -inset-8 rounded-[3rem] bg-cyan-400/10 blur-3xl pointer-events-none"/>
-        <section className="relative rounded-[2.5rem] border border-cyan-300/70 bg-cyan-100/[0.09] px-6 py-9 shadow-[0_0_45px_rgba(0,238,232,.2)] backdrop-blur-2xl">
-          <div className="mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-full border-[3px] border-cyan-300 bg-[#062f33]/90"><UserRound className="h-10 w-10"/></div>
-          <h1 className="text-center text-3xl font-black">{mode === 'login' ? 'ورود به حساب' : mode === 'signup' ? 'ثبت‌نام کاربر' : mode === 'forgot' ? 'بازنشانی رمز عبور' : 'رمز عبور جدید'}</h1>
-          <p className="mt-2 mb-8 text-center text-sm text-cyan-50/75">هر کاربر با ایمیل و رمز عبور خودش وارد می‌شود.</p>
+    <main dir="rtl" lang="fa" className="relative min-h-[100svh] w-full overflow-hidden flex items-center justify-center px-4 py-8 text-white"
+      style={{background:"radial-gradient(circle at 12% 18%,rgba(0,210,205,.22),transparent 30%),radial-gradient(circle at 88% 82%,rgba(0,130,145,.25),transparent 32%),linear-gradient(145deg,#031719 0%,#062f33 55%,#001416 100%)"}}>
+      <div className="pointer-events-none absolute -top-28 -right-24 h-80 w-80 rounded-full bg-teal-400/10 blur-3xl"/>
+      <div className="pointer-events-none absolute -bottom-32 -left-20 h-96 w-96 rounded-full bg-cyan-500/10 blur-3xl"/>
+      <div className="relative z-10 w-full max-w-[440px]">
+        <header className="mb-6 flex flex-col items-center text-center">
+          <div className="mb-3 flex h-16 w-16 items-center justify-center rounded-2xl border border-cyan-200/50 bg-gradient-to-br from-cyan-300 to-teal-700 shadow-[0_10px_35px_rgba(0,210,205,.2)]">
+            <span className="text-2xl font-black tracking-tight text-[#03272a]">MR</span>
+          </div>
+          <h1 className="text-2xl font-black tracking-tight">{appName}</h1>
+          <p className="mt-1 text-sm text-cyan-100/70">{subtitle}</p>
+        </header>
+
+        <section className="rounded-[28px] border border-white/15 bg-white/[0.075] p-5 shadow-[0_24px_80px_rgba(0,0,0,.35)] backdrop-blur-2xl sm:p-8">
+          <div className="mb-6">
+            <p className="mb-2 text-xs font-bold tracking-wide text-teal-200">{mode === 'login' ? 'خوش آمدید' : mode === 'signup' ? 'ایجاد حساب کاربری' : mode === 'forgot' ? 'بازیابی دسترسی' : 'تعیین رمز تازه'}</p>
+            <h2 className="text-2xl font-extrabold">{mode === 'login' ? 'ورود به حساب' : mode === 'signup' ? 'ثبت‌نام کاربر' : mode === 'forgot' ? 'فراموشی رمز عبور' : 'رمز عبور جدید'}</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-200/70">{mode === 'login' ? 'برای دسترسی به دفتر مالی، ایمیل و رمز عبور خود را وارد کنید.' : mode === 'signup' ? 'مشخصات خود را وارد کنید تا درخواست ساخت حساب ثبت شود.' : mode === 'forgot' ? 'لینک بازیابی رمز عبور برای ایمیل شما ارسال می‌شود.' : 'رمز تازه‌ای انتخاب کنید و آن را دوباره بنویسید.'}</p>
+          </div>
+
           <form onSubmit={handleSubmit} className="space-y-4">
-            {mode === 'signup' && <input value={name} onChange={e=>setName(e.target.value)} placeholder="نام و نام خانوادگی" className="h-14 w-full rounded-full border border-cyan-100/45 bg-white/10 px-5 text-white outline-none placeholder:text-white/65"/>}
-            <label className="flex h-16 items-center gap-3 rounded-full border border-cyan-100/45 bg-white/10 px-5"><Mail className="h-6 w-6"/><input type="email" required value={email} onChange={e=>setEmail(e.target.value)} autoComplete="email" placeholder="آدرس ایمیل" className="min-w-0 flex-1 bg-transparent text-right text-base text-white outline-none placeholder:text-white/65"/></label>
-            {mode !== 'forgot' && <label className="flex h-16 items-center gap-3 rounded-full border border-cyan-100/45 bg-white/10 px-5"><LockKeyhole className="h-6 w-6"/><input required value={password} onChange={e=>setPassword(e.target.value)} type={showPassword?'text':'password'} autoComplete={mode==='login'?'current-password':'new-password'} placeholder="رمز عبور" className="min-w-0 flex-1 bg-transparent text-right text-base text-white outline-none placeholder:text-white/65"/><button type="button" onClick={()=>setShowPassword(v=>!v)} className="p-1">{showPassword?<EyeOff className="h-5 w-5"/>:<Eye className="h-5 w-5"/>}</button></label>}
-            {(mode==='signup' || mode==='reset') && <input required value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)} type={showPassword?'text':'password'} placeholder="تکرار رمز عبور" className="h-14 w-full rounded-full border border-cyan-100/45 bg-white/10 px-5 text-white outline-none placeholder:text-white/65"/>}
-            {error && <p role="alert" className="rounded-xl bg-rose-950/55 px-4 py-3 text-center text-sm text-rose-100">{error}</p>}
-            {message && <p role="status" className="rounded-xl bg-cyan-950/60 px-4 py-3 text-center text-sm text-cyan-50">{message}</p>}
-            <button type="submit" disabled={busy} className="flex h-16 w-full items-center justify-center gap-3 rounded-full border border-cyan-200 bg-gradient-to-l from-[#00d8cf] via-[#00aaa9] to-[#087c83] text-xl font-black text-white disabled:opacity-60"><LogIn className="h-7 w-7"/>{busy?'در حال بررسی...':mode==='login'?'ورود':'ثبت‌نام و ارسال درخواست'}</button>
+            {mode === 'signup' && (
+              <label className="block space-y-2">
+                <span className="text-xs font-bold text-cyan-100/85">نام و نام خانوادگی</span>
+                <div className="flex h-13 items-center gap-3 rounded-2xl border border-white/15 bg-[#001c20]/55 px-4 focus-within:border-teal-300/70 focus-within:ring-2 focus-within:ring-teal-300/10">
+                  <UserRound className="h-5 w-5 shrink-0 text-teal-200"/>
+                  <input value={name} onChange={e=>setName(e.target.value)} required placeholder="نام خود را وارد کنید" autoComplete="name" className="h-full min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-slate-400"/>
+                </div>
+              </label>
+            )}
+
+            <label className="block space-y-2">
+              <span className="text-xs font-bold text-cyan-100/85">آدرس ایمیل</span>
+              <div className="flex h-13 items-center gap-3 rounded-2xl border border-white/15 bg-[#001c20]/55 px-4 focus-within:border-teal-300/70 focus-within:ring-2 focus-within:ring-teal-300/10">
+                <Mail className="h-5 w-5 shrink-0 text-teal-200"/>
+                <input type="email" required value={email} onChange={e=>setEmail(e.target.value)} autoComplete="email" placeholder="example@email.com" dir="ltr" className="h-full min-w-0 flex-1 bg-transparent text-left text-sm text-white outline-none placeholder:text-slate-400"/>
+              </div>
+            </label>
+
+            {mode !== 'forgot' && (
+              <label className="block space-y-2">
+                <span className="text-xs font-bold text-cyan-100/85">رمز عبور</span>
+                <div className="flex h-13 items-center gap-3 rounded-2xl border border-white/15 bg-[#001c20]/55 px-4 focus-within:border-teal-300/70 focus-within:ring-2 focus-within:ring-teal-300/10">
+                  <LockKeyhole className="h-5 w-5 shrink-0 text-teal-200"/>
+                  <input required minLength={8} value={password} onChange={e=>setPassword(e.target.value)} type={showPassword?'text':'password'} autoComplete={mode==='login'?'current-password':'new-password'} placeholder="حداقل ۸ نویسه" className="h-full min-w-0 flex-1 bg-transparent text-right text-sm text-white outline-none placeholder:text-slate-400"/>
+                  <button type="button" onClick={()=>setShowPassword(v=>!v)} className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10" aria-label={showPassword?'پنهان کردن رمز':'نمایش رمز'}>{showPassword?<EyeOff className="h-5 w-5"/>:<Eye className="h-5 w-5"/>}</button>
+                </div>
+              </label>
+            )}
+
+            {(mode==='signup' || mode==='reset') && (
+              <label className="block space-y-2">
+                <span className="text-xs font-bold text-cyan-100/85">تکرار رمز عبور</span>
+                <div className="flex h-13 items-center gap-3 rounded-2xl border border-white/15 bg-[#001c20]/55 px-4 focus-within:border-teal-300/70">
+                  <LockKeyhole className="h-5 w-5 shrink-0 text-teal-200"/>
+                  <input required minLength={8} value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)} type={showPassword?'text':'password'} autoComplete="new-password" placeholder="رمز عبور را دوباره وارد کنید" className="h-full min-w-0 flex-1 bg-transparent text-right text-sm text-white outline-none placeholder:text-slate-400"/>
+                </div>
+              </label>
+            )}
+
+            {error && <p role="alert" className="rounded-xl border border-rose-300/20 bg-rose-500/10 px-4 py-3 text-sm leading-6 text-rose-100">{error}</p>}
+            {message && <p role="status" className="rounded-xl border border-teal-300/20 bg-teal-400/10 px-4 py-3 text-sm leading-6 text-teal-50">{message}</p>}
+
+            <button type="submit" disabled={busy} className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-l from-cyan-300 via-teal-400 to-teal-600 px-4 text-base font-extrabold text-[#032629] shadow-[0_10px_28px_rgba(0,190,180,.18)] transition hover:brightness-110 active:scale-[.99] disabled:cursor-wait disabled:opacity-60">
+              <LogIn className="h-5 w-5"/>
+              {busy ? 'لطفاً صبر کنید...' : mode==='login' ? 'ورود به دفتر مالی' : mode==='signup' ? 'ثبت درخواست عضویت' : mode==='forgot' ? 'ارسال لینک بازیابی' : 'ذخیره رمز جدید'}
+            </button>
           </form>
-          {mode==='login' && <button type="button" onClick={()=>{setMode('forgot');setError('');setMessage('');}} className="mt-4 w-full text-center text-sm font-bold text-cyan-100 underline">رمز عبور را فراموش کرده‌اید؟</button>}
-          <button type="button" onClick={()=>{setMode(mode==='signup'?'login':'signup');setError('');setMessage('');setPassword('');setConfirmPassword('');}} className="mt-5 w-full text-center text-sm font-bold text-cyan-100 underline">{mode==='signup'?'قبلاً حساب ساخته‌اید؟ وارد شوید':mode==='login'?'حساب ندارید؟ ثبت‌نام کنید':'بازگشت به ورود'}</button>
+
+          <div className="mt-5 flex flex-col items-center gap-3 text-sm">
+            {mode==='login' && <button type="button" onClick={()=>{setMode('forgot');setError('');setMessage('');}} className="font-semibold text-cyan-200 underline-offset-4 hover:text-white hover:underline">رمز عبور را فراموش کرده‌اید؟</button>}
+            {mode!=='reset' && <button type="button" onClick={()=>{setMode(mode==='signup'?'login':'signup');setError('');setMessage('');setPassword('');setConfirmPassword('');}} className="font-semibold text-slate-200 hover:text-white">{mode==='signup'?'حساب دارید؟ ورود به حساب':'حساب کاربری ندارید؟ ثبت‌نام کنید'}</button>}
+            {(mode==='forgot' || mode==='reset') && <button type="button" onClick={()=>{setMode('login');setError('');setMessage('');setPassword('');setConfirmPassword('');}} className="font-semibold text-slate-200 hover:text-white">بازگشت به صفحه ورود</button>}
+          </div>
         </section>
-        <footer className="relative mt-7 text-center text-sm font-bold text-white/90">{appName}<p className="mt-2 text-xs text-cyan-50/65">{subtitle}</p></footer>
+        <p className="mt-5 text-center text-[11px] text-slate-300/50">دسترسی امن به اطلاعات دفتر مالی شما</p>
       </div>
     </main>
   );
