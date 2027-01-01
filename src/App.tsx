@@ -147,6 +147,8 @@ export default function App() {
   const drawerOpenRef = useRef<boolean>(false);
   const navStackRef = useRef<PageId[]>([]);
   const quotaWarnedRef = useRef(false);
+  const stateRef = useRef(state);
+  stateRef.current = state;
 
   pageRef.current = page;
   drawerOpenRef.current = drawerOpen;
@@ -225,12 +227,12 @@ export default function App() {
   useEffect(() => {
     if (!authenticated || !authUserId || !cloudReady) return;
     const intervalHours = Math.min(24, Math.max(1, Number(state.settings.backupIntervalHours || 6)));
-    const sync = () => { if (!navigator.onLine) return; void saveCloudState(authUserId, state).catch((error) => { console.error('MR cloud backup failed:', error); showToast('پشتیبان محلی محفوظ است؛ پشتیبان ابری ناموفق بود.', 4500); }); };
+    const sync = () => { if (!navigator.onLine) return; void saveCloudState(authUserId, stateRef.current).catch((error) => { console.error('MR cloud backup failed:', error); showToast('پشتیبان محلی محفوظ است؛ پشتیبان ابری ناموفق بود.', 4500); }); };
     sync();
     const timer = window.setInterval(sync, intervalHours * 60 * 60 * 1000);
     window.addEventListener('online', sync);
     return () => { window.clearInterval(timer); window.removeEventListener('online', sync); };
-  }, [state, authenticated, authUserId, cloudReady]);
+  }, [state.settings.backupIntervalHours, authenticated, authUserId, cloudReady]);
 
   // Lock the sales workspace whenever the app returns from the background.
   useEffect(() => {
