@@ -135,6 +135,7 @@ export default function App() {
   const [page, setPage] = useState<PageId>('dashboard');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
+  const [authChecking, setAuthChecking] = useState(true);
   const [cloudReady, setCloudReady] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [initialPhotoId, setInitialPhotoId] = useState<string | null>(null);
@@ -164,6 +165,44 @@ export default function App() {
     return () => {
       setReportPreviewHandler(null);
     };
+  }, []);
+
+  // Restore the existing Supabase session on app launch.
+  useEffect(() => {
+    let active = true;
+    const restore = async () => {
+      const { data, error } = await supabase.auth.getSession();
+      if (!active) return;
+      if (error || !data.session?.user) { setAuthChecking(false); return; }
+      const user = data.session.user;
+      const email = (user.email || '').toLowerCase();
+      if (email !== 'mghamkhar60@gmail.com') {
+        const { data: profile, error: profileError } = await supabase.from('profiles').select('approval_status').eq('id', user.id).single();
+        const { data: sub, error: subError } = await supabase.from('subscriptions').select('status,expires_at,trial_ends_at,disabled').eq('user_id', user.id).maybeSingle();
+        const expiry = sub?.expires_at || sub?.trial_ends_at;
+        if (profileError || profile?.approval_status !== 'approved' || subError || !sub || sub.disabled || (expiry && new Date(expiry).getTime() < Date.now())) {
+          await supabase.auth.signOut();
+          setAuthChecking(false);
+          return;
+        }
+      }
+      setAuthUserId(user.id);
+      setAuthEmail(email);
+      setPage(email === 'mghamkhar60@gmail.com' ? 'admin' : 'dashboard');
+      const localState = loadState(user.id);
+      setState({ ...localState, profile: { ...localState.profile, email } });
+      setAuthenticated(true);
+      try {
+        const cloudState = await loadCloudState(user.id);
+        let nextState = cloudState || localState;
+        const globalResult = await supabase.from('mr_global_settings').select('data').eq('id', 'main').maybeSingle();
+        if (!globalResult.error && globalResult.data?.data) nextState = { ...nextState, settings: { ...nextState.settings, ...globalResult.data.data } };
+        if (active) setState({ ...nextState, profile: { ...nextState.profile, email } });
+      } catch (error) { console.error('MR session restore sync failed:', error); }
+      if (active) { setCloudReady(true); setAuthChecking(false); }
+    };
+    void restore();
+    return () => { active = false; };
   }, []);
 
   // Persist to localStorage on every state update
@@ -1223,6 +1262,8 @@ export default function App() {
   };
 
   // Real offline local-account login. No biometric or PIN fallback.
+  if (authChecking) return <div className='min-h-screen flex items-center justify-center bg-[#031719] text-teal-100'>در حال بررسی نشست کاربری...</div>;
+
   if (!authenticated) {
     return (
       <LoginScreen
@@ -1235,6 +1276,7 @@ export default function App() {
           const localState = loadState(user.id);
           setState({ ...localState, profile: { ...localState.profile, email: user.email } });
           setAuthenticated(true);
+          setPage(user.email.toLowerCase() === 'mghamkhar60@gmail.com' ? 'admin' : 'dashboard');
           loadCloudState(user.id).then(async (cloudState) => {
             let nextState = cloudState || localState;
             const globalResult = await supabase.from('mr_global_settings').select('data').eq('id', 'main').maybeSingle();
@@ -1248,6 +1290,19 @@ export default function App() {
           });
         }}
       />
+    );
+  }
+
+  if (authEmail === 'mghamkhar60@gmail.com') {
+    return (
+      <div dir="rtl" className="min-h-screen bg-[#031719] text-white">
+        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-white/10 bg-[#062f33]/95 px-4 py-3 backdrop-blur-xl">
+          <div><b className="text-lg">MR | مدیریت سیستم</b><p className="text-xs text-white/60" dir="ltr">{authEmail}</p></div>
+          <button type="button" onClick={async()=>{await supabase.auth.signOut();setAuthenticated(false);setCloudReady(false);setAuthUserId(null);setAuthEmail('');setPage('dashboard');setState(createInitialState());navStackRef.current=[];}} className="rounded-xl bg-rose-500/15 px-4 py-2 text-sm font-bold text-rose-200">خروج از مدیریت</button>
+        </header>
+        <main className="mx-auto max-w-5xl p-4 sm:p-6"><AdminPage onNotify={showToast}/></main>
+        {toast && <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white">{toast}</div>}
+      </div>
     );
   }
 
