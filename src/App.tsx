@@ -1214,8 +1214,18 @@ export default function App() {
         subtitle={state.settings.subtitle}
         onAuthenticated={(user) => {
           setAuthUserId(user.id);
-          setState({ ...loadState(user.id), profile: { ...loadState(user.id).profile, email: user.email } });
+          setCloudReady(false);
+          const localState = loadState(user.id);
+          setState({ ...localState, profile: { ...localState.profile, email: user.email } });
           setAuthenticated(true);
+          loadCloudState(user.id).then((cloudState) => {
+            if (cloudState) setState({ ...cloudState, profile: { ...cloudState.profile, email: user.email } });
+            setCloudReady(true);
+          }).catch((error) => {
+            console.error('MR cloud restore failed:', error);
+            showToast('اتصال ابری برقرار نشد؛ اطلاعات محلی بارگذاری شد.', 4500);
+            setCloudReady(true);
+          });
         }}
       />
     );
