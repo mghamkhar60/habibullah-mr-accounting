@@ -367,6 +367,29 @@ export function SettingsPage({
         <p className="text-xs text-[var(--text-on-dark-muted)]">{tr.settingsSubtitle}</p>
       </div>
 
+      <section className="glass-panel rounded-2xl p-5 space-y-4">
+        <div>
+          <h3 className="font-extrabold text-[var(--text-primary)]">قفل امنیتی برنامه</h3>
+          <p className="text-xs text-[var(--text-muted)] mt-1">پس از خروج از برنامه یا برگشت از پس‌زمینه، رمز چهاررقمی درخواست می‌شود.</p>
+        </div>
+        <label className="flex items-center justify-between gap-3 text-sm font-bold text-[var(--text-primary)]">
+          <span>فعال‌کردن رمز چهاررقمی</span>
+          <input type="checkbox" checked={draft.pinEnabled} onChange={e=>setDraft(d=>({...d,pinEnabled:e.target.checked}))} className="h-5 w-5 accent-teal-600"/>
+        </label>
+        {draft.pinEnabled && <label className="block text-xs font-bold text-[var(--text-muted)]">رمز چهاررقمی جدید
+          <input type="password" inputMode="numeric" pattern="[0-9]*" maxLength={4} value={draft.pinCode} onChange={e=>setDraft(d=>({...d,pinCode:e.target.value.replace(/\\D/g,'').slice(0,4)}))} placeholder="••••" dir="ltr" className="input-field mt-2 h-12 w-full rounded-xl px-4 text-center text-xl tracking-[.5em]"/>
+        </label>}
+      </section>
+      <section className="glass-panel rounded-2xl p-5 space-y-3">
+        <h3 className="font-extrabold text-[var(--text-primary)]">پشتیبان‌گیری خودکار ابری</h3>
+        <p className="text-xs leading-6 text-[var(--text-muted)]">اطلاعات روی همین دستگاه آفلاین ذخیره می‌شود. با اتصال اینترنت، نسخه پشتیبان در Supabase ذخیره می‌شود.</p>
+        <label className="block text-xs font-bold text-[var(--text-muted)]">فاصله پشتیبان‌گیری خودکار
+          <select value={draft.backupIntervalHours || 6} onChange={e=>setDraft(d=>({...d,backupIntervalHours:Number(e.target.value)}))} className="input-field mt-2 h-11 w-full rounded-xl px-3">
+            <option value={1}>هر ۱ ساعت</option><option value={2}>هر ۲ ساعت</option><option value={3}>هر ۳ ساعت</option><option value={6}>هر ۶ ساعت</option><option value={12}>هر ۱۲ ساعت</option><option value={24}>هر ۲۴ ساعت</option>
+          </select>
+        </label>
+      </section>
+
       {/* Language Selector (15 common languages with live RTL/LTR switch) */}
       <div className="glass-panel rounded-2xl p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">
