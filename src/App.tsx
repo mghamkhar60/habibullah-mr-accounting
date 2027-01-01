@@ -1024,7 +1024,11 @@ export default function App() {
 
   const handleSaveSettings = (next: AppSettings) => {
     setState((prev) => ({ ...prev, settings: next }));
-    showToast('تنظیمات با موفقیت ذخیره شد', 2600);
+    if (authEmail === 'mghamkhar60@gmail.com') {
+      supabase.rpc('admin_update_global_settings', { p_data: next }).then((result) => {
+        showToast(result.error ? 'انتشار تنظیمات عمومی ناموفق بود.' : 'تنظیمات برای همه کاربران ذخیره شد.', 3500);
+      });
+    } else showToast('تنظیمات محلی ذخیره شد؛ تنظیمات عمومی فقط دست مدیر است.', 3500);
   };
 
   const handleLivePreviewSettings = (partial: Partial<AppSettings>) => {
@@ -1231,8 +1235,11 @@ export default function App() {
           const localState = loadState(user.id);
           setState({ ...localState, profile: { ...localState.profile, email: user.email } });
           setAuthenticated(true);
-          loadCloudState(user.id).then((cloudState) => {
-            if (cloudState) setState({ ...cloudState, profile: { ...cloudState.profile, email: user.email } });
+          loadCloudState(user.id).then(async (cloudState) => {
+            let nextState = cloudState || localState;
+            const globalResult = await supabase.from('mr_global_settings').select('data').eq('id', 'main').maybeSingle();
+            if (!globalResult.error && globalResult.data?.data) nextState = { ...nextState, settings: { ...nextState.settings, ...globalResult.data.data } };
+            setState({ ...nextState, profile: { ...nextState.profile, email: user.email } });
             setCloudReady(true);
           }).catch((error) => {
             console.error('MR cloud restore failed:', error);
