@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Copy, RefreshCw, Shield, UserX, Users } from 'lucide-react';
+import { Copy, RefreshCw, Shield, UserX, Users } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 
 type AdminUser = { uid:string; name:string|null; email:string; phone:string|null; createdAt:string; lastLoginAt:string|null; status:string|null; trialEndsAt:string|null; expiresAt:string|null; disabled:boolean|null };
@@ -11,7 +11,6 @@ export function AdminPage({ onNotify }:{onNotify:(message:string)=>void}) {
   const [error,setError]=useState('');
   const load=async()=>{setBusy(true);setError('');try{const {data,error}=await supabase.rpc('admin_list_users');if(error)throw error;setUsers((data?.users||[]) as AdminUser[]);}catch(e){setError(e instanceof Error?e.message:'دریافت کاربران ناموفق بود');}finally{setBusy(false);}};
   useEffect(()=>{void load();},[]);
-  const approve=async(uid:string,status:'approved'|'rejected'|'blocked')=>{try{const {error}=await supabase.rpc('admin_set_approval',{p_uid:uid,p_status:status,p_note:null});if(error)throw error;onNotify('وضعیت کاربر تغییر کرد');await load();}catch(e){setError(e instanceof Error?e.message:'تغییر وضعیت ناموفق بود');}};
   const disable=async(uid:string,disabled:boolean)=>{try{const {error}=await supabase.rpc('admin_set_user_status',{p_uid:uid,p_disabled:disabled});if(error)throw error;onNotify(disabled?'حساب غیرفعال شد':'حساب فعال شد');await load();}catch(e){setError(e instanceof Error?e.message:'عملیات ناموفق بود');}};
   const createCode=async()=>{try{const {data,error}=await supabase.rpc('admin_create_activation_code',{p_duration_days:duration});if(error)throw error;setGenerated(data?.code||'');if(data?.code)onNotify('کد فعال‌سازی ساخته شد');}catch(e){setError(e instanceof Error?e.message:'ساخت کد ناموفق بود');}};
   const copy=async()=>{if(!generated)return;await navigator.clipboard.writeText(generated);onNotify('کد کپی شد');};
