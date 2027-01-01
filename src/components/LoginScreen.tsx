@@ -20,14 +20,26 @@ export function LoginScreen({ appName, subtitle, onAuthenticated }: LoginScreenP
   const [error, setError] = useState('');
 
   useEffect(() => {
+    let alive = true;
+    const enterRecoveryMode = () => {
+      if (!alive) return;
+      setMode('reset');
+      setError('');
+      setMessage('لینک بازیابی تأیید شد. رمز جدید و تکرار آن را وارد کنید.');
+    };
+    // Supabase may process the recovery URL before this component mounts.
+    const hash = window.location.hash;
+    const query = new URLSearchParams(window.location.search);
+    const isRecoveryUrl = hash.includes('type=recovery') || query.get('type') === 'recovery' || query.has('token_hash');
+    if (isRecoveryUrl) enterRecoveryMode();
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
-      if (event === 'PASSWORD_RECOVERY') {
-        setMode('reset');
-        setError('');
-        setMessage('رمز عبور جدید خود را وارد کنید.');
-      }
+      if (event === 'PASSWORD_RECOVERY') enterRecoveryMode();
     });
-    return () => subscription.unsubscribe();
+    // If Supabase already exchanged the recovery token, keep the password form open.
+    if (isRecoveryUrl) void supabase.auth.getSession().then(({ data }) => {
+      if (alive && data.session) enterRecoveryMode();
+    });
+    return () => { alive = false; subscription.unsubscribe(); };
   }, []);
 
   const handleSubmit = async (event: FormEvent) => {
@@ -37,7 +49,7 @@ export function LoginScreen({ appName, subtitle, onAuthenticated }: LoginScreenP
     if (mode === 'forgot') {
       setBusy(true);
       try {
-        const { error: resetError } = await supabase.auth.resetPasswordForEmail(cleanEmail, { redirectTo: 'https://mghamkhar60.github.io/habibullah-mr-accounting/' });
+        const { error: resetError } = await supabase.auth.resetPasswordForEmail(cleanEmail, { redirectTo: `${window.location.origin}${window.location.pathname}` });
         if (resetError) throw resetError;
         setMessage('لینک بازنشانی به ایمیل شما ارسال شد. صندوق ورودی و پوشه Spam را بررسی کنید.');
       } catch (e) { setError(e instanceof Error ? e.message : 'ارسال لینک بازنشانی ناموفق بود.'); }
