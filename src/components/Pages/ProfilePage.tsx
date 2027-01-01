@@ -28,6 +28,7 @@ interface ProfilePageProps {
   onUpdateProfile: (next: UserProfile) => void;
   onNavigate: (page: PageId) => void;
   onLockNow: () => void;
+  onSignOut: () => void;
 }
 
 const CREATOR_NAME = 'محمدرضا احمدی';
@@ -41,6 +42,7 @@ export function ProfilePage({
   onUpdateProfile,
   onNavigate,
   onLockNow,
+  onSignOut,
 }: ProfilePageProps) {
   const { profile, settings } = state;
   const [editing, setEditing] = useState(false);
@@ -244,6 +246,10 @@ export function ProfilePage({
           </span>
         </div>
       </div>
+
+      <button type="button" onClick={onSignOut} className="w-full h-12 rounded-2xl border border-rose-300/30 bg-rose-500/15 hover:bg-rose-500/25 text-rose-100 text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer">
+        <Lock className="w-4 h-4" /> خروج از حساب کاربری
+      </button>
 
       {settings.pinEnabled && (
         <button
