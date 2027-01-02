@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { AppSettings, AppState, LanguageId, ThemeId, MenuStyleId, FontFamilyId, FontSizeId } from '../../types';
 import { LANGUAGE_OPTIONS } from '../../i18n/translations';
+import { listNativePairedPrinters, printTestReceiptNativeBluetooth, NativeBluetoothDevice } from '../../utils/bluetoothPrinter';
+import { isCapacitorNative } from '../../utils/nativeBridge';
 
 interface SettingsPageProps {
   state: AppState;
@@ -40,6 +42,9 @@ const input = 'w-full rounded-xl border border-white/15 bg-black/10 px-3 py-2.5 
 export function SettingsPage({ settings, onSave, onLivePreview, onNotify }: SettingsPageProps) {
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [active, setActive] = useState<SectionId | null>(null);
+  const [printers, setPrinters] = useState<NativeBluetoothDevice[]>([]);
+  const [printerBusy, setPrinterBusy] = useState(false);
+  const [printerMessage, setPrinterMessage] = useState('');
   useEffect(() => setDraft(settings), [settings]);
 
   const change = (partial: Partial<AppSettings>) => {
@@ -112,17 +117,29 @@ export function SettingsPage({ settings, onSave, onLivePreview, onNotify }: Sett
         {MENU_STYLES.map(m=><button key={m.id} onClick={()=>change({menuStyle:m.id})} className={`rounded-xl border p-4 text-right ${draft.menuStyle===m.id?'border-teal-400 bg-teal-500/10':'border-white/10'}`}><strong className="block text-sm text-[var(--text-primary)]">{m.label}{draft.menuStyle===m.id?' ✓':''}</strong><small className="text-xs text-[var(--text-muted)]">{m.detail}</small></button>)}
       </div>}
 
-      {active === 'printer' && <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div><label className={label}>اندازه کاغذ</label><select className={input} value={draft.print.paperSize} onChange={e=>changePrint({paperSize:e.target.value as AppSettings['print']['paperSize']})}><option value="thermal58">حرارتی ۵۸ میلی‌متر (۶ سانتی)</option><option value="thermal80">حرارتی ۸۰ میلی‌متر (۸ سانتی)</option><option value="a4">A4</option></select></div>
-        <div><label className={label}>روش چاپ بلوتوث</label><select className={input} value={draft.print.bluetoothMethod} onChange={e=>changePrint({bluetoothMethod:e.target.value as AppSettings['print']['bluetoothMethod']})}><option value="auto">خودکار</option><option value="native">بلوتوث داخلی اندروید</option><option value="rawbt">برنامه RawBT</option><option value="web">چاپگر مرورگر</option></select></div>
-        <div><label className={label}>نام چاپگر</label><input className={input} value={draft.print.bluetoothPrinterName} onChange={e=>changePrint({bluetoothPrinterName:e.target.value})} placeholder="نام چاپگر بلوتوث" /></div>
-        <div><label className={label}>آدرس بلوتوث چاپگر</label><input className={input} value={draft.print.bluetoothPrinterAddress || ''} onChange={e=>changePrint({bluetoothPrinterAddress:e.target.value})} placeholder="اختیاری" /></div>
-        <div><label className={label}>عرض چاپ حرارتی</label><select className={input} value={draft.print.thermalWidthPx} onChange={e=>changePrint({thermalWidthPx:Number(e.target.value) as 384|576})}><option value={384}>۳۸۴ پیکسل، ۵۸ میلی‌متر</option><option value={576}>۵۷۶ پیکسل، ۸۰ میلی‌متر</option></select></div>
-        <div><label className={label}>تیرگی چاپ</label><select className={input} value={draft.print.printDarkness} onChange={e=>changePrint({printDarkness:e.target.value as 'normal'|'dark'})}><option value="normal">معمولی</option><option value="dark">پررنگ</option></select></div>
-        <div><label className={label}>اندازه نوشته رسید</label><select className={input} value={draft.print.fontScale} onChange={e=>changePrint({fontScale:e.target.value as 'sm'|'md'|'lg'})}><option value="sm">کوچک</option><option value="md">معمولی</option><option value="lg">بزرگ</option></select></div>
-        <div><label className={label}>تراز چاپ</label><select className={input} value={draft.print.align} onChange={e=>changePrint({align:e.target.value as 'right'|'center'})}><option value="right">راست‌چین</option><option value="center">وسط‌چین</option></select></div>
-        <div><label className={label}>حاشیه کاغذ (میلی‌متر)</label><input className={input} type="number" min="0" max="20" value={draft.print.marginMm} onChange={e=>changePrint({marginMm:Math.max(0,Number(e.target.value))})}/></div>
-        <div><label className={label}>تعداد نسخه چاپ</label><input className={input} type="number" min="1" max="5" value={draft.print.copies} onChange={e=>changePrint({copies:Math.max(1,Math.min(5,Number(e.target.value)))})}/></div>
+      {active === 'printer' && <div className="space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div><label className={label}>اندازه کاغذ</label><select className={input} value={draft.print.paperSize} onChange={e=>changePrint({paperSize:e.target.value as AppSettings['print']['paperSize'],thermalWidthPx:e.target.value==='thermal80'?576:384})}><option value="thermal58">حرارتی ۵۸ میلی‌متر</option><option value="thermal80">حرارتی ۸۰ میلی‌متر</option><option value="a4">A4</option></select></div>
+          <div><label className={label}>روش چاپ بلوتوث</label><select className={input} value={draft.print.bluetoothMethod} onChange={e=>changePrint({bluetoothMethod:e.target.value as AppSettings['print']['bluetoothMethod']})}><option value="auto">خودکار</option><option value="native">بلوتوث داخلی اندروید</option><option value="rawbt">برنامه RawBT</option><option value="web">چاپگر مرورگر / Web Bluetooth</option></select></div>
+          <div><label className={label}>نام چاپگر انتخاب‌شده</label><input className={input} value={draft.print.bluetoothPrinterName} onChange={e=>changePrint({bluetoothPrinterName:e.target.value})} placeholder="نام چاپگر" /></div>
+          <div><label className={label}>آدرس بلوتوث</label><input className={input} value={draft.print.bluetoothPrinterAddress || ''} onChange={e=>changePrint({bluetoothPrinterAddress:e.target.value})} placeholder="از فهرست انتخاب کنید" /></div>
+          <div><label className={label}>عرض چاپ حرارتی</label><select className={input} value={draft.print.thermalWidthPx} onChange={e=>changePrint({thermalWidthPx:Number(e.target.value) as 384|576})}><option value={384}>۳۸۴ پیکسل، ۵۸ میلی‌متر</option><option value={576}>۵۷۶ پیکسل، ۸۰ میلی‌متر</option></select></div>
+          <div><label className={label}>تیرگی چاپ</label><select className={input} value={draft.print.printDarkness} onChange={e=>changePrint({printDarkness:e.target.value as 'normal'|'dark'})}><option value="normal">معمولی</option><option value="dark">پررنگ</option></select></div>
+          <div><label className={label}>اندازه نوشته رسید</label><select className={input} value={draft.print.fontScale} onChange={e=>changePrint({fontScale:e.target.value as 'sm'|'md'|'lg'})}><option value="sm">کوچک</option><option value="md">معمولی</option><option value="lg">بزرگ</option></select></div>
+          <div><label className={label}>تراز چاپ</label><select className={input} value={draft.print.align} onChange={e=>changePrint({align:e.target.value as 'right'|'center'})}><option value="right">راست‌چین</option><option value="center">وسط‌چین</option></select></div>
+          <div><label className={label}>حاشیه کاغذ (میلی‌متر)</label><input className={input} type="number" min="0" max="20" value={draft.print.marginMm} onChange={e=>changePrint({marginMm:Math.max(0,Number(e.target.value))})}/></div>
+          <div><label className={label}>تعداد نسخه چاپ</label><input className={input} type="number" min="1" max="5" value={draft.print.copies} onChange={e=>changePrint({copies:Math.max(1,Math.min(5,Number(e.target.value)))})}/></div>
+        </div>
+        <div className="rounded-2xl border border-[var(--border-glass)] bg-[var(--surface-soft)] p-3 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div><strong className="text-sm text-[var(--text-primary)]">چاپگرهای جفت‌شده گوشی</strong><p className="text-xs text-[var(--text-muted)] mt-1">چاپگر را یک‌بار از تنظیمات بلوتوث اندروید Pair کنید، سپس اینجا انتخاب کنید.</p></div>
+            <button type="button" disabled={printerBusy} onClick={async()=>{setPrinterBusy(true);setPrinterMessage('');try{const found=await listNativePairedPrinters();setPrinters(found);setPrinterMessage(found.length? 'چاپگرهای جفت‌شده پیدا شدند.':'چاپگر جفت‌شده‌ای پیدا نشد؛ ابتدا از تنظیمات بلوتوث گوشی Pair کنید.');}catch(err){setPrinterMessage(err instanceof Error?err.message:'خواندن فهرست بلوتوث ناموفق بود.');}finally{setPrinterBusy(false);}}} className="rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50">{printerBusy?'در حال جستجو...':'🔍 جستجوی چاپگرهای جفت‌شده'}</button>
+          </div>
+          {!isCapacitorNative() && <p className="text-xs text-amber-700">فهرست چاپگرهای جفت‌شده فقط در APK اندروید قابل خواندن است. نسخه وب می‌تواند از چاپ مرورگر یا Web Bluetooth پشتیبانی کند.</p>}
+          {printers.map(device=><button key={device.address} type="button" onClick={()=>{changePrint({bluetoothPrinterName:device.name,bluetoothPrinterAddress:device.address,bluetoothMethod:'native'});setPrinterMessage('چاپگر انتخاب شد؛ برای نگهداری انتخاب، ذخیره تنظیمات را بزنید.');}} className={`w-full rounded-xl border p-3 text-right text-sm ${draft.print.bluetoothPrinterAddress===device.address?'border-emerald-500 bg-emerald-500/10':'border-white/15 bg-black/5'}`}><strong className="block text-[var(--text-primary)]">{device.name}</strong><small className="text-[var(--text-muted)]" dir="ltr">{device.address}</small></button>)}
+          {printerMessage && <p className="text-xs font-bold text-[var(--text-primary)]">{printerMessage}</p>}
+          <button type="button" disabled={printerBusy || !draft.print.bluetoothPrinterAddress || !isCapacitorNative()} onClick={async()=>{setPrinterBusy(true);setPrinterMessage('در حال ارسال چاپ آزمایشی...');try{await printTestReceiptNativeBluetooth(state,{...draft,print:draft.print} as AppState['settings'] && draft.print.bluetoothPrinterAddress);setPrinterMessage('دستور چاپ آزمایشی ارسال شد. کاغذ چاپگر را بررسی کنید.');}catch(err){setPrinterMessage(err instanceof Error?err.message:'چاپ آزمایشی ناموفق بود.');}finally{setPrinterBusy(false);}}} className="rounded-xl border border-emerald-500/50 px-4 py-2 text-xs font-extrabold text-[var(--text-primary)] disabled:opacity-40">چاپ آزمایشی</button>
+        </div>
       </div>}
 
       {active === 'receipt' && <div className="space-y-4">
