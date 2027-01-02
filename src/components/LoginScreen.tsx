@@ -43,7 +43,9 @@ export function LoginScreen({ appName, subtitle, onAuthenticated }: LoginScreenP
   }, []);
 
   const handleSubmit = async (event: FormEvent) => {
-    event.preventDefault(); setError(''); setMessage('');
+    event.preventDefault();
+    setError('');
+    setMessage('');
     const cleanEmail = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) { setError('آدرس ایمیل معتبر وارد کنید.'); return; }
     if (mode === 'forgot') {
@@ -73,42 +75,21 @@ export function LoginScreen({ appName, subtitle, onAuthenticated }: LoginScreenP
     setBusy(true);
     try {
       if (mode === 'signup') {
-        const { data, error: authError } = await supabase.auth.signUp({
-          email: cleanEmail, password,
-          options: { data: { name: name.trim() } },
-        });
+        const { data, error: authError } = await supabase.auth.signUp({ email: cleanEmail, password, options: { data: { name: name.trim() } } });
         if (authError) throw authError;
         if (!data.user) throw new Error('ثبت‌نام انجام نشد.');
         if (!data.session) {
-          setMessage('حساب ساخته شد، اما تأیید ایمیل در تنظیمات Supabase هنوز روشن است. مدیر پروژه باید Email Confirmations را خاموش کند.');
+          setMessage('حساب ساخته شد، اما تأیید ایمیل در Supabase روشن است. ایمیل را تأیید کنید یا تنظیم تأیید ایمیل را در پنل خاموش کنید.');
           setMode('login'); return;
         }
         const { error: registerError } = await supabase.rpc('mr_register_user', { p_name: name.trim() });
         if (registerError) throw registerError;
-        onAuthenticated({ id: data.user.id, email: cleanEmail }); return;
+        onAuthenticated({ id: data.user.id, email: cleanEmail });
+        return;
       }
       const { data, error: authError } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
       if (authError) throw authError;
       if (!data.user) throw new Error('ورود انجام نشد.');
-      onAuthenticated({ id: data.user.id, email: cleanEmail }); return;
-      }
-      const { data, error: authError } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
-      if (authError) throw authError;
-      if (!data.user) throw new Error('ورود انجام نشد.');
-      if (cleanEmail !== 'mghamkhar60@gmail.com') {
-        const { error: registerError } = await supabase.rpc('mr_register_user', { p_name: name.trim() || null });
-        if (registerError) throw registerError;
-      }
-      if (cleanEmail !== 'mghamkhar60@gmail.com') {
-        const { data: subscription, error: subscriptionError } = await supabase.from('subscriptions').select('status,expires_at,trial_ends_at,disabled').eq('user_id', data.user.id).maybeSingle();
-        if (subscriptionError) throw subscriptionError;
-        const validTrial = subscription?.status === 'trial' && !!subscription.trial_ends_at && new Date(subscription.trial_ends_at).getTime() >= Date.now();
-        const validActive = subscription?.status === 'active' && (!subscription.expires_at || new Date(subscription.expires_at).getTime() >= Date.now());
-        if (!subscription || subscription.disabled || (!validTrial && !validActive)) {
-          await supabase.auth.signOut();
-          setMessage('دسترسی فروش حساب شما پایان یافته یا غیرفعال است. برای تمدید، کد فعال‌سازی را از مدیر دریافت کنید.'); return;
-        }
-      }
       onAuthenticated({ id: data.user.id, email: cleanEmail });
     } catch (e) { setError(e instanceof Error ? e.message : 'خطا در ارتباط با سرور.'); }
     finally { setBusy(false); }
