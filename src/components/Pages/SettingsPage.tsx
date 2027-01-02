@@ -13,10 +13,10 @@ interface SettingsPageProps {
 type SectionId = 'language' | 'theme' | 'currency' | 'date' | 'font' | 'menu' | 'printer' | 'receipt' | 'security' | 'backup' | 'general';
 
 const THEMES: { id: ThemeId; label: string; colors: string[] }[] = [
-  { id: 'teal', label: 'فیروزه‌ای', colors: ['#0f969c', '#05161a'] },
-  { id: 'green', label: 'سبز زمردی', colors: ['#8eb69b', '#051f20'] },
-  { id: 'purple', label: 'بنفش', colors: ['#9d71e8', '#0b0720'] },
-  { id: 'red', label: 'یاقوتی', colors: ['#ff69b4', '#800021'] },
+  { id: 'teal', label: 'فیروزه‌ای', colors: ['#05161A', '#072E33', '#0C7075', '#0F969C', '#6DA5C0', '#294D61'] },
+  { id: 'green', label: 'سبز زمردی', colors: ['#051F20', '#0B2B26', '#163832', '#235347', '#8EB69B', '#DAF1DE'] },
+  { id: 'purple', label: 'بنفش', colors: ['#0B0720', '#25134D', '#6A2FC8', '#9D71E8', '#D1B8FF', '#F2E9FF'] },
+  { id: 'red', label: 'یاقوتی', colors: ['#800021', '#881144', '#243A66', '#C24366', '#FF69B4', '#FFE4D8'] },
 ];
 const MENU_STYLES: { id: MenuStyleId; label: string; detail: string }[] = [
   { id: 'liquid-glass', label: 'شیشه‌ای مایع', detail: 'شفاف و نرم' },
@@ -90,7 +90,7 @@ export function SettingsPage({ settings, onSave, onLivePreview, onNotify }: Sett
 
       {active === 'theme' && <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {THEMES.map(t => <button key={t.id} type="button" onClick={() => change({ theme: t.id })} className={`rounded-2xl border p-3 text-sm font-bold text-[var(--text-primary)] ${draft.theme === t.id ? 'border-teal-400 ring-2 ring-teal-500/30' : 'border-white/10'}`}>
-          <span className="mb-3 flex h-14 overflow-hidden rounded-xl"><span className="w-1/2" style={{ background: t.colors[0] }} /><span className="w-1/2" style={{ background: t.colors[1] }} /></span>{t.label}{draft.theme === t.id ? ' ✓' : ''}
+          <span className="mb-3 grid h-16 grid-cols-3 grid-rows-2 overflow-hidden rounded-xl">{t.colors.map((color, index) => <span key={`${t.id}-${index}`} style={{ background: color }} title={color} />)}</span>{t.label}{draft.theme === t.id ? ' ✓' : ''}
         </button>)}
       </div>}
 
