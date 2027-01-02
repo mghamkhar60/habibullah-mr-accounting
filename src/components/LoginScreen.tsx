@@ -80,12 +80,17 @@ export function LoginScreen({ appName, subtitle, onAuthenticated }: LoginScreenP
         if (authError) throw authError;
         if (!data.user) throw new Error('ثبت‌نام انجام نشد.');
         if (!data.session) {
-          setMessage('ثبت‌نام انجام شد. ایمیل خود را تأیید کنید و سپس وارد شوید.');
+          setMessage('حساب ساخته شد، اما تأیید ایمیل در تنظیمات Supabase هنوز روشن است. مدیر پروژه باید Email Confirmations را خاموش کند.');
           setMode('login'); return;
         }
         const { error: registerError } = await supabase.rpc('mr_register_user', { p_name: name.trim() });
         if (registerError) throw registerError;
         onAuthenticated({ id: data.user.id, email: cleanEmail }); return;
+      }
+      const { data, error: authError } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
+      if (authError) throw authError;
+      if (!data.user) throw new Error('ورود انجام نشد.');
+      onAuthenticated({ id: data.user.id, email: cleanEmail }); return;
       }
       const { data, error: authError } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
       if (authError) throw authError;
