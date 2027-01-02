@@ -19,6 +19,10 @@ const THEMES: { id: ThemeId; label: string; colors: string[] }[] = [
   { id: 'green', label: 'سبز زمردی', colors: ['#051F20', '#0B2B26', '#163832', '#235347', '#8EB69B', '#DAF1DE'] },
   { id: 'purple', label: 'بنفش', colors: ['#0B0720', '#25134D', '#6A2FC8', '#9D71E8', '#D1B8FF', '#F2E9FF'] },
   { id: 'red', label: 'یاقوتی', colors: ['#800021', '#881144', '#243A66', '#C24366', '#FF69B4', '#FFE4D8'] },
+  { id: 'gold', label: 'طلایی', colors: ['#211707', '#49300A', '#916313', '#D49B27', '#F0D58A', '#FFF4D6'] },
+  { id: 'blue', label: 'آبی اقیانوسی', colors: ['#061629', '#0B2D4D', '#145A86', '#2188B8', '#83C5E8', '#E2F4FF'] },
+  { id: 'rose', label: 'رزگلد', colors: ['#29151D', '#512A38', '#92506A', '#C77D93', '#E8B6C3', '#FFF0F2'] },
+  { id: 'graphite', label: 'گرافیتی', colors: ['#101418', '#202830', '#35424D', '#61717E', '#B6C0C8', '#F0F3F5'] },
 ];
 const MENU_STYLES: { id: MenuStyleId; label: string; detail: string }[] = [
   { id: 'liquid-glass', label: 'شیشه‌ای مایع', detail: 'شفاف و نرم' },
