@@ -39,7 +39,7 @@ const card = 'glass-panel rounded-2xl p-4 sm:p-5 space-y-4';
 const label = 'block text-sm font-bold text-[var(--text-primary)] mb-1.5';
 const input = 'w-full rounded-xl border border-white/15 bg-black/10 px-3 py-2.5 text-sm text-[var(--text-primary)] outline-none focus:border-teal-400';
 
-export function SettingsPage({ settings, onSave, onLivePreview, onNotify }: SettingsPageProps) {
+export function SettingsPage({ state, settings, onSave, onLivePreview, onNotify }: SettingsPageProps) {
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [active, setActive] = useState<SectionId | null>(null);
   const [printers, setPrinters] = useState<NativeBluetoothDevice[]>([]);
@@ -138,7 +138,7 @@ export function SettingsPage({ settings, onSave, onLivePreview, onNotify }: Sett
           {!isCapacitorNative() && <p className="text-xs text-amber-700">فهرست چاپگرهای جفت‌شده فقط در APK اندروید قابل خواندن است. نسخه وب می‌تواند از چاپ مرورگر یا Web Bluetooth پشتیبانی کند.</p>}
           {printers.map(device=><button key={device.address} type="button" onClick={()=>{changePrint({bluetoothPrinterName:device.name,bluetoothPrinterAddress:device.address,bluetoothMethod:'native'});setPrinterMessage('چاپگر انتخاب شد؛ برای نگهداری انتخاب، ذخیره تنظیمات را بزنید.');}} className={`w-full rounded-xl border p-3 text-right text-sm ${draft.print.bluetoothPrinterAddress===device.address?'border-emerald-500 bg-emerald-500/10':'border-white/15 bg-black/5'}`}><strong className="block text-[var(--text-primary)]">{device.name}</strong><small className="text-[var(--text-muted)]" dir="ltr">{device.address}</small></button>)}
           {printerMessage && <p className="text-xs font-bold text-[var(--text-primary)]">{printerMessage}</p>}
-          <button type="button" disabled={printerBusy || !draft.print.bluetoothPrinterAddress || !isCapacitorNative()} onClick={async()=>{setPrinterBusy(true);setPrinterMessage('در حال ارسال چاپ آزمایشی...');try{await printTestReceiptNativeBluetooth(state,{...draft,print:draft.print} as AppState['settings'] && draft.print.bluetoothPrinterAddress);setPrinterMessage('دستور چاپ آزمایشی ارسال شد. کاغذ چاپگر را بررسی کنید.');}catch(err){setPrinterMessage(err instanceof Error?err.message:'چاپ آزمایشی ناموفق بود.');}finally{setPrinterBusy(false);}}} className="rounded-xl border border-emerald-500/50 px-4 py-2 text-xs font-extrabold text-[var(--text-primary)] disabled:opacity-40">چاپ آزمایشی</button>
+          <button type="button" disabled={printerBusy || !draft.print.bluetoothPrinterAddress || !isCapacitorNative()} onClick={async()=>{setPrinterBusy(true);setPrinterMessage('در حال ارسال چاپ آزمایشی...');try{await printTestReceiptNativeBluetooth(state,draft.print.bluetoothPrinterAddress);setPrinterMessage('دستور چاپ آزمایشی ارسال شد. کاغذ چاپگر را بررسی کنید.');}catch(err){setPrinterMessage(err instanceof Error?err.message:'چاپ آزمایشی ناموفق بود.');}finally{setPrinterBusy(false);}}} className="rounded-xl border border-emerald-500/50 px-4 py-2 text-xs font-extrabold text-[var(--text-primary)] disabled:opacity-40">چاپ آزمایشی</button>
         </div>
       </div>}
 
