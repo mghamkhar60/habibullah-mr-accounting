@@ -17,7 +17,7 @@ export type PageId =
   | 'profile'
   | 'admin';
 
-export type ThemeId = 'teal' | 'green' | 'purple' | 'red';
+export type ThemeId = 'teal' | 'green' | 'purple' | 'red' | 'gold' | 'blue' | 'rose' | 'graphite';
 export type MenuStyleId =
   | 'liquid-glass'
   | 'neon-lens'
