@@ -158,13 +158,13 @@ export function InventoryPage({
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="relative max-w-7xl mx-auto space-y-5 overflow-hidden rounded-[30px] p-3 sm:p-5" style={{ background: "radial-gradient(ellipse at 50% 0%, var(--menu-glow-soft), transparent 48%), linear-gradient(145deg, var(--bg-deep), var(--bg-mid) 55%, var(--bg-deep))" }}>
+      <div className="pointer-events-none absolute -top-20 -left-16 h-64 w-64 rounded-full blur-3xl opacity-40" style={{ background: "var(--menu-glow)" }} />
+      <div className="pointer-events-none absolute top-72 -right-20 h-56 w-56 rounded-full blur-3xl opacity-25" style={{ background: "var(--accent)" }} />
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-[var(--menu-border)] bg-[var(--menu-bg)]/80 p-4 shadow-[0_12px_40px_rgba(0,0,0,.22),inset_0_1px_0_rgba(255,255,255,.18)] backdrop-blur-xl">
         <div>
-          <h2 className="text-xl font-extrabold text-white">موجودی انبار</h2>
-          <p className="text-xs text-[var(--text-on-dark-muted)]">
-            کنترل دقیق تعداد جفت لاستیک‌ها به تفکیک برند و سایز
-          </p>
+          <h2 className="text-xl font-extrabold text-white">انبار و موجودی تایر</h2>
+          <p className="text-xs text-[var(--text-on-dark-muted)]">نمایش تصویری و هوشمند موجودی لاستیک‌ها</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -237,9 +237,9 @@ export function InventoryPage({
 
       {/* List */}
       {tab === 'all' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="flex snap-x snap-mandatory gap-4 overflow-x-auto px-1 pb-5 pt-1 [scrollbar-width:thin]">
           {filtered.length === 0 ? (
-            <div className="sm:col-span-2 glass-panel rounded-2xl p-8 text-center text-sm text-[var(--text-muted)]">
+            <div className="min-w-full rounded-3xl border border-[var(--menu-border)] bg-[var(--menu-bg)] p-8 text-center text-sm text-white/70">
               موردی با این مشخصات یافت نشد.
             </div>
           ) : (
@@ -248,7 +248,7 @@ export function InventoryPage({
               return (
                 <div
                   key={item.id}
-                  className="glass-panel rounded-2xl p-4 flex items-center gap-3.5"
+                  className="group relative flex w-[245px] shrink-0 snap-center flex-col overflow-hidden rounded-[28px] border border-[var(--menu-border)] bg-[var(--menu-bg)] shadow-[0_18px_40px_rgba(0,0,0,.34),inset_0_1px_0_rgba(255,255,255,.24)] backdrop-blur-xl transition duration-300 hover:-translate-y-1 sm:w-[275px]"
                 >
                   <button
                     type="button"
@@ -270,7 +270,7 @@ export function InventoryPage({
                       );
                       onOpenPhotos(catPhoto?.id);
                     }}
-                    className="w-20 h-20 rounded-xl overflow-hidden bg-[#062b35] border border-black/15 hover:ring-2 hover:ring-cyan-400 transition-all shrink-0 cursor-pointer"
+                    className="relative block h-52 w-full overflow-hidden bg-gradient-to-br from-[#062b35] to-[#03151b] cursor-pointer"
                     title="کلیک برای دیدن همه عکس‌های لاستیک‌ها"
                   >
                     <ImageWithFallback
@@ -286,38 +286,27 @@ export function InventoryPage({
                         APP_IMAGES.tireStudio
                       }
                       alt={`${item.brand} ${item.size}`}
-                      className="w-full h-full object-cover"
+                      className="h-full w-full object-contain p-2 transition-transform duration-500 group-hover:scale-105"
                     />
                   </button>
 
-                  <div className="flex-1 min-w-0">
-                    <h3 className="text-base font-extrabold text-[var(--text-primary)] truncate">
-                      {item.brand}
-                    </h3>
-                    <p
-                      className="text-xs font-semibold text-[var(--text-secondary)] tabular-nums"
-                      dir="ltr"
-                    >
-                      {item.size}
-                    </p>
-                    <p
-                      className={`text-sm font-extrabold tabular-nums mt-1 ${
-                        isLow ? 'text-rose-700' : 'text-emerald-700'
-                      }`}
-                    >
-                      {formatNumber(item.pairs)} جفت {isLow ? '(رو به اتمام)' : ''}
-                    </p>
-                    <p className="text-[11px] text-[var(--text-muted)] tabular-nums mt-0.5 truncate">
-                      خرید: {formatMoney(item.purchasePrice, currency, exchangeRates)} · فروش:{' '}
-                      {formatMoney(item.salePrice, currency, exchangeRates)}
-                    </p>
+                  <div className="pointer-events-none absolute inset-x-0 top-20 flex flex-col items-center gap-1 text-white drop-shadow-lg">
+                    <span className="rounded-full border border-white/30 bg-black/45 px-3 py-1 text-xs font-extrabold backdrop-blur">{item.brand}</span>
+                    <strong className="mt-24 text-xl font-black tracking-wide" dir="ltr">{item.size}</strong>
+                  </div>
+                  <div className="flex-1 space-y-3 p-4 text-white">
+                    <div className="flex items-center justify-between gap-2">
+                      <div><p className="text-[11px] text-white/60">موجودی انبار</p><p className="text-2xl font-black tabular-nums">{formatNumber(item.pairs)} <span className="text-sm">جفت</span></p></div>
+                      <span className={`rounded-xl px-2.5 py-1 text-[10px] font-extrabold ${isLow?'bg-amber-300 text-amber-950':'bg-emerald-300 text-emerald-950'}`}>{isLow?'موجودی کم':'موجود'}</span>
+                    </div>
+                    <div className="flex items-center justify-between border-t border-white/10 pt-2 text-[11px] text-white/65"><span>خرید: {formatMoney(item.purchasePrice,currency,exchangeRates)}</span><strong className="text-[var(--menu-glow)]">فروش: {formatMoney(item.salePrice,currency,exchangeRates)}</strong></div>
                   </div>
 
-                  <div className="flex flex-col gap-1.5 shrink-0">
+                  <div className="flex gap-2 px-4 pb-4">
                     <button
                       type="button"
                       onClick={() => openEdit(item)}
-                      className="w-9 h-9 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-800 flex items-center justify-center cursor-pointer"
+                      className="h-9 flex-1 rounded-xl border border-sky-300/40 bg-sky-400/15 text-white hover:bg-sky-400/25 flex items-center justify-center cursor-pointer"
                       aria-label="ویرایش لاستیک"
                     >
                       <Pencil className="w-4 h-4" />
@@ -325,7 +314,7 @@ export function InventoryPage({
                     <button
                       type="button"
                       onClick={() => setDeleteTarget(item)}
-                      className="w-9 h-9 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 flex items-center justify-center cursor-pointer"
+                      className="h-9 flex-1 rounded-xl border border-rose-300/40 bg-rose-400/15 text-white hover:bg-rose-400/25 flex items-center justify-center cursor-pointer"
                       aria-label="حذف لاستیک"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -424,7 +413,7 @@ export function InventoryPage({
       )}
 
       {/* Total Inventory Value Banner matching mockup */}
-      <div className="glass-panel rounded-2xl p-5 flex items-center justify-between gap-4">
+      <div className="rounded-3xl border border-[var(--menu-border)] bg-[var(--menu-bg)] p-5 text-white shadow-[0_14px_36px_rgba(0,0,0,.25)] backdrop-blur-xl">
         <div className="flex items-center gap-3.5">
           <div className="w-12 h-12 rounded-xl bg-sky-700 text-white flex items-center justify-center shrink-0">
             <Warehouse className="w-6 h-6" />
