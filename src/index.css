@@ -80,8 +80,7 @@
   --menu-border: rgba(209, 184, 255, 0.32);
 }
 
-[data-theme="red"],
-[data-theme="gold"] {
+[data-theme="red"] {
   --bg-deep: #800021;
   --bg-mid: #881144;
   --bg-glow: #C24366;
