@@ -1367,23 +1367,24 @@ export default function App() {
                     key={item.id}
                     type="button"
                     onClick={() => navigate(item.id)}
-                    className={`w-full h-11 px-3 rounded-xl flex items-center gap-3 text-sm font-semibold whitespace-nowrap transition-all duration-200 cursor-pointer ${
+                    className={`group relative w-full h-12 px-3 rounded-2xl flex items-center gap-3 text-sm font-semibold whitespace-nowrap transition-all duration-300 cursor-pointer overflow-hidden ${
                       active
-                        ? state.settings.menuStyle === 'neon-lens'
-                          ? 'glass-neon-lens text-white'
-                          : state.settings.menuStyle === 'spotlight'
-                          ? 'bg-gradient-to-l from-[var(--menu-glow-strong)] to-[var(--menu-glow-soft)] border-r-2 border-[var(--menu-glow)] text-white'
-                          : state.settings.menuStyle === 'neon-wave'
-                          ? 'bg-[var(--menu-glow-soft)] border border-[var(--menu-glow)] text-white shadow-[0_0_14px_-2px_var(--menu-glow-soft)]'
-                          : state.settings.menuStyle === 'bounce' ||
-                            state.settings.menuStyle === 'floating-button'
-                          ? 'bg-[var(--accent)] border border-[var(--menu-glow)] text-white shadow-[0_8px_18px_-4px_var(--menu-glow-strong)] -translate-x-1'
-                          : 'glass-liquid-pill text-white'
-                        : 'text-white/85 hover:bg-white/10 hover:text-white'
+                        ? 'text-white -translate-x-1 border border-[var(--menu-glow)] shadow-[0_10px_24px_-8px_var(--menu-glow-strong),inset_0_1px_0_rgba(255,255,255,0.42)]'
+                        : 'text-white/85 border border-transparent hover:border-[var(--menu-border)] hover:bg-[var(--menu-glow-soft)] hover:text-white'
                     }`}
+                    style={active ? {
+                      background: 'linear-gradient(112deg, var(--menu-glow) 0%, var(--accent) 48%, var(--bg-mid) 145%)',
+                      boxShadow: '0 10px 24px -8px var(--menu-glow-strong), inset 0 1px 0 rgba(255,255,255,.42), inset 0 -8px 16px rgba(0,0,0,.16)',
+                    } : undefined}
                   >
-                    <Icon className="w-5 h-5 shrink-0" />
-                    <span className="truncate flex-1 text-right">{item.label}</span>
+                    {active && <span className="absolute inset-x-4 top-0 h-px bg-white/65 rounded-full pointer-events-none" />}
+                    {active && <span className="absolute -left-5 top-1/2 -translate-y-1/2 w-14 h-14 rounded-full bg-white/15 blur-xl pointer-events-none" />}
+                    <span className={`relative z-10 w-9 h-9 rounded-xl flex items-center justify-center transition-all duration-300 ${
+                      active ? 'bg-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,.38)]' : 'bg-white/5 group-hover:bg-white/10'
+                    }`}>
+                      <Icon className="w-5 h-5 shrink-0" />
+                    </span>
+                    <span className="relative z-10 truncate flex-1 text-right">{item.label}</span>
                     {item.id === 'trash' && state.trash.length > 0 && (
                       <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center tabular-nums">
                         {state.trash.length}
