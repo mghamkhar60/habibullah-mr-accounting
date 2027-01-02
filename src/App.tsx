@@ -186,34 +186,28 @@ export default function App() {
       if (error || !data.session?.user) { setAuthChecking(false); return; }
       const user = data.session.user;
       const email = (user.email || '').toLowerCase();
-      if (email !== 'mghamkhar60@gmail.com') {
-        const { data: sub, error: subError } = await supabase.from('subscriptions').select('status,expires_at,trial_ends_at,disabled').eq('user_id', user.id).maybeSingle();
-        const expiry = sub?.expires_at || sub?.trial_ends_at;
-        const validTrial = sub?.status === 'trial' && !!sub.trial_ends_at && new Date(sub.trial_ends_at).getTime() >= Date.now();
-        const validActive = sub?.status === 'active' && (!sub.expires_at || new Date(sub.expires_at).getTime() >= Date.now());
-        if (subError || !sub || sub.disabled || (!validTrial && !validActive)) {
-          await supabase.auth.signOut();
-          setAuthChecking(false);
-          return;
-        }
-      }
+      const localState = loadState(user.id);
       setAuthUserId(user.id);
       setAuthEmail(email);
       setPage('dashboard');
-      const localState = loadState(user.id);
       setState({ ...localState, profile: { ...localState.profile, email } });
       setAuthenticated(true);
-      setPinLocked(email !== 'mghamkhar60@gmail.com' && localState.settings.pinEnabled && /^\\d{4}$/.test(localState.settings.pinCode));
+      setPinLocked(localState.settings.pinEnabled && /^\\d{4}$/.test(localState.settings.pinCode));
       try {
         const cloudState = await loadCloudState(user.id);
         let nextState = cloudState || localState;
+        const countData = (value: AppState) => value.transactions.length + value.purchases.length + value.sales.length + value.inventory.length + value.debts.length + value.receivables.length + value.customers.length;
+        if (countData(localState) > 0 && (!cloudState || countData(cloudState) === 0)) nextState = localState;
         const globalResult = await supabase.from('mr_global_settings').select('data').eq('id', 'main').maybeSingle();
         if (!globalResult.error && globalResult.data?.data) nextState = { ...nextState, settings: { ...nextState.settings, ...globalResult.data.data } };
         if (active) {
           setState({ ...nextState, profile: { ...nextState.profile, email } });
-          setPinLocked(email !== 'mghamkhar60@gmail.com' && nextState.settings.pinEnabled && /^\\d{4}$/.test(nextState.settings.pinCode));
+          setPinLocked(nextState.settings.pinEnabled && /^\\d{4}$/.test(nextState.settings.pinCode));
         }
-      } catch (error) { console.error('MR session restore sync failed:', error); }
+      } catch (error) {
+        console.error('MR session restore sync failed:', error);
+        if (active) showToast('ارتباط پشتیبان ابری برقرار نشد؛ اطلاعات محلی حفظ شد.', 5000);
+      }
       if (active) { setCloudReady(true); setAuthChecking(false); }
     };
     void restore();
@@ -234,13 +228,28 @@ export default function App() {
 
   useEffect(() => {
     if (!authenticated || !authUserId || !cloudReady) return;
+    let cancelled = false;
+    const sync = async () => {
+      if (!navigator.onLine || cancelled) return;
+      try {
+        await saveCloudState(authUserId, stateRef.current);
+      } catch (error) {
+        console.error('MR cloud backup failed:', error);
+        if (!cancelled) showToast('ذخیره محلی انجام شد؛ پشتیبان آنلاین ناموفق بود. اینترنت را بررسی کنید.', 5000);
+      }
+    };
+    const debounce = window.setTimeout(() => { void sync(); }, 1800);
     const intervalHours = Math.min(24, Math.max(1, Number(state.settings.backupIntervalHours || 6)));
-    const sync = () => { if (!navigator.onLine) return; void saveCloudState(authUserId, stateRef.current).catch((error) => { console.error('MR cloud backup failed:', error); showToast('پشتیبان محلی محفوظ است؛ پشتیبان ابری ناموفق بود.', 4500); }); };
-    sync();
-    const timer = window.setInterval(sync, intervalHours * 60 * 60 * 1000);
-    window.addEventListener('online', sync);
-    return () => { window.clearInterval(timer); window.removeEventListener('online', sync); };
-  }, [state.settings.backupIntervalHours, authenticated, authUserId, cloudReady]);
+    const timer = window.setInterval(() => { void sync(); }, intervalHours * 60 * 60 * 1000);
+    const onOnline = () => { void sync(); };
+    window.addEventListener('online', onOnline);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(debounce);
+      window.clearInterval(timer);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [state, authenticated, authUserId, cloudReady]);
 
   // Lock the sales workspace whenever the app returns from the background.
   useEffect(() => {
