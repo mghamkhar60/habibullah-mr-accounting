@@ -199,7 +199,7 @@ export default function App() {
       }
       setAuthUserId(user.id);
       setAuthEmail(email);
-      setPage(email === 'mghamkhar60@gmail.com' ? 'admin' : 'dashboard');
+      setPage('dashboard');
       const localState = loadState(user.id);
       setState({ ...localState, profile: { ...localState.profile, email } });
       setAuthenticated(true);
@@ -244,7 +244,7 @@ export default function App() {
 
   // Lock the sales workspace whenever the app returns from the background.
   useEffect(() => {
-    if (!authenticated || authEmail === 'mghamkhar60@gmail.com') return;
+    if (!authenticated) return;
     const handleVisibility = () => { if (document.visibilityState === 'hidden' && state.settings.pinEnabled && /^\\d{4}$/.test(state.settings.pinCode)) setPinLocked(true); };
     document.addEventListener('visibilitychange', handleVisibility);
     return () => document.removeEventListener('visibilitychange', handleVisibility);
@@ -1287,7 +1287,7 @@ export default function App() {
   };
 
   // Real offline local-account login. No biometric or PIN fallback.
-  if (authenticated && authEmail !== 'mghamkhar60@gmail.com' && pinLocked && state.settings.pinEnabled && /^\\d{4}$/.test(state.settings.pinCode)) return <LockScreen appName={state.settings.appName} expectedPin={state.settings.pinCode} onUnlock={() => setPinLocked(false)} />;
+  if (authenticated && pinLocked && state.settings.pinEnabled && /^\\d{4}$/.test(state.settings.pinCode)) return <LockScreen appName={state.settings.appName} expectedPin={state.settings.pinCode} onUnlock={() => setPinLocked(false)} />;
 
   if (authChecking) return <div className='min-h-screen flex items-center justify-center bg-[#031719] text-teal-100'>در حال بررسی نشست کاربری...</div>;
 
@@ -1304,7 +1304,7 @@ export default function App() {
           setState({ ...localState, profile: { ...localState.profile, email: user.email } });
           setAuthenticated(true);
           setPinLocked(false);
-          setPage(user.email.toLowerCase() === 'mghamkhar60@gmail.com' ? 'admin' : 'dashboard');
+          setPage('dashboard');
           loadCloudState(user.id).then(async (cloudState) => {
             let nextState = cloudState || localState;
             const globalResult = await supabase.from('mr_global_settings').select('data').eq('id', 'main').maybeSingle();
@@ -1318,19 +1318,6 @@ export default function App() {
           });
         }}
       />
-    );
-  }
-
-  if (authEmail === 'mghamkhar60@gmail.com') {
-    return (
-      <div dir="rtl" className="min-h-screen bg-[#031719] text-white">
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-white/10 bg-[#062f33]/95 px-4 py-3 backdrop-blur-xl">
-          <div><b className="text-lg">MR | مدیریت سیستم</b><p className="text-xs text-white/60" dir="ltr">{authEmail}</p></div>
-          <button type="button" onClick={async()=>{await supabase.auth.signOut();setAuthenticated(false);setCloudReady(false);setAuthUserId(null);setAuthEmail('');setPage('dashboard');setState(createInitialState());navStackRef.current=[];}} className="rounded-xl bg-rose-500/15 px-4 py-2 text-sm font-bold text-rose-200">خروج از مدیریت</button>
-        </header>
-        <main className="mx-auto max-w-5xl p-4 sm:p-6"><AdminPage onNotify={showToast}/></main>
-        {toast && <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white">{toast}</div>}
-      </div>
     );
   }
 
